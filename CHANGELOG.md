@@ -2,6 +2,15 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
+## 1.2.1 — Unreleased
+
+### Fixed
+
+- **Line & Area `color` field support** — `LineChart` and `AreaChart` now color points using field-name `color` scales as well as callbacks.
+- **Area baseline clamping & plot `<clipPath>`** — clamped area baselines into `[yDomain[0], yDomain[1]]` and clipped `.vd-chart-marks` and `.vd-chart-annotations` to the plot box so out-of-domain fills and annotations never escape the axes.
+- **Narrow polar legends & tooltip ergonomics** — `PieChart` and `DonutChart` fall back to a top legend below `520px` instead of hiding it; tooltips clamp to the chart box accounting for their CSS transform (flipping below near the top edge) and dismiss on outside touch taps.
+- **Scale pins, empty data tables & accessibility** — `BarChart` honors `yIncludeZero: false`; `scaleTime` honors `xMin`/`xMax`; `PieChart` treats `null`/`NaN` `innerRadiusRatio` as default `0`; empty charts still render `.vd-chart-data-table`; line/area paths expose `role="graphics-symbol"` when `points: false`; visual text labels/legends/titles use `aria-hidden="true"`; marks use roving `tabindex`; and `destroy()` cancels pending theme frames and restores container positioning.
+
 ## 1.2.0 — 2026-10-30
 
 ### Added

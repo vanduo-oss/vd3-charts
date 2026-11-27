@@ -16,7 +16,7 @@ const DEFAULT_COLORS = [
   '#fd7e14',
 ];
 
-export const VD_CHARTS_VERSION = '1.2.0';
+export const VD_CHARTS_VERSION = '1.2.1';
 
 let chartId = 0;
 
@@ -516,7 +516,11 @@ function attachTooltip(instance, mark, options, context, fallback) {
   mark.addEventListener('focus', show);
   mark.addEventListener('blur', hide);
   mark.addEventListener('pointerup', (event) => {
-    if (event.pointerType === 'touch') show(event);
+    if (event.pointerType === 'touch') {
+      const content = getContent();
+      if (content == null || content === '') return;
+      instance.toggleTouchTooltip(mark, content, event);
+    }
   });
   mark.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') hide();
@@ -537,17 +541,40 @@ function attachClick(mark, callback, datum, index) {
 
 function makeInteractive(mark, hasClick, hasTooltip) {
   if (hasClick || hasTooltip) {
-    mark.setAttribute('tabindex', '0');
+    mark.setAttribute('data-vd-interactive', 'true');
+    mark.setAttribute('tabindex', '-1');
     mark.setAttribute('focusable', 'true');
   }
 }
 
 function setupKeyboardNavigation(svg, markGroup) {
+  const getMarks = () =>
+    Array.from(markGroup.querySelectorAll('[data-vd-interactive="true"], [tabindex="0"]'));
+
+  const initialMarks = getMarks();
+  if (initialMarks.length) {
+    initialMarks.forEach((mark, index) => {
+      mark.setAttribute('tabindex', index === 0 ? '0' : '-1');
+    });
+  }
+
+  const setRovingActive = (marks, targetIndex) => {
+    marks.forEach((mark, idx) => {
+      mark.setAttribute('tabindex', idx === targetIndex ? '0' : '-1');
+    });
+  };
+
+  markGroup.addEventListener('focusin', (event) => {
+    const marks = getMarks();
+    const idx = marks.indexOf(event.target);
+    if (idx !== -1) setRovingActive(marks, idx);
+  });
+
   svg.addEventListener('keydown', (event) => {
     const active = document.activeElement;
     if (!active || !markGroup.contains(active)) return;
 
-    const marks = Array.from(markGroup.querySelectorAll('[tabindex="0"]'));
+    const marks = getMarks();
     if (!marks.length) return;
     const currentIndex = marks.indexOf(active);
     if (currentIndex === -1) return;
@@ -571,6 +598,7 @@ function setupKeyboardNavigation(svg, markGroup) {
     }
 
     if (targetIndex !== -1 && marks[targetIndex]) {
+      setRovingActive(marks, targetIndex);
       marks[targetIndex].focus();
     }
   });
@@ -579,7 +607,7 @@ function setupKeyboardNavigation(svg, markGroup) {
 function renderDataTable(instance, tableData) {
   const { target, options } = instance;
   if (options.dataTable === false) return;
-  if (!tableData || !tableData.rows || !tableData.rows.length) return;
+  if (!tableData || !tableData.rows || (!tableData.rows.length && !tableData.allowEmpty)) return;
 
   const table = document.createElement('table');
   table.className = 'vd-chart-data-table';
@@ -653,6 +681,7 @@ function createSvgShell(instance) {
   target.classList.add('vd-chart-root', `vd-chart-${instance.kind}`);
   if (getComputedStyle(target).position === 'static') {
     target.style.position = 'relative';
+    instance.addedRelativePosition = true;
   }
 
   const svg = svgEl('svg', {
@@ -663,6 +692,19 @@ function createSvgShell(instance) {
     role: options.role || 'graphics-document document',
     'aria-roledescription': options.ariaRoleDescription || `${instance.kind} chart`,
   });
+
+  const clipId = nextId('vd-chart-clip');
+  const defs = append(svg, svgEl('defs'));
+  const clipPath = append(defs, svgEl('clipPath', { id: clipId }));
+  append(
+    clipPath,
+    svgEl('rect', {
+      x: plot.left,
+      y: plot.top,
+      width: Math.max(0, plot.right - plot.left),
+      height: Math.max(0, plot.bottom - plot.top),
+    }),
+  );
 
   const titleId = nextId('vd-chart-title');
   const descId = nextId('vd-chart-desc');
@@ -692,6 +734,7 @@ function createSvgShell(instance) {
           fill: theme.textColor,
           'font-size': 14,
           'font-weight': 600,
+          'aria-hidden': 'true',
         }),
         options.title,
       ),
@@ -702,11 +745,12 @@ function createSvgShell(instance) {
   instance.theme = theme;
   instance.size = size;
   instance.plot = plot;
+  instance.clipId = clipId;
   instance.tooltipEl = null;
-  return { svg, size, theme, plot, margin };
+  return { svg, size, theme, plot, margin, clipId };
 }
 
-function renderEmpty(svg, size, theme, message = 'No data') {
+function renderEmpty(svg, size, theme, message = 'No data', instance = null) {
   append(
     svg,
     setText(
@@ -720,6 +764,13 @@ function renderEmpty(svg, size, theme, message = 'No data') {
       message,
     ),
   );
+  if (instance) {
+    renderDataTable(instance, {
+      headers: [instance.options.xLabel || 'Category', instance.options.yLabel || 'Value'],
+      rows: [],
+      allowEmpty: true,
+    });
+  }
 }
 
 function drawAxisLine(svg, x1, y1, x2, y2, theme) {
@@ -848,10 +899,16 @@ function inferXScale(rows, plot, options) {
 
   if (explicitType === 'time' || (!explicitType && allDates)) {
     const times = values.map(toTime).filter(isFiniteNumber);
+    const minTime = options.xMin != null ? toTime(options.xMin) : null;
+    const maxTime = options.xMax != null ? toTime(options.xMax) : null;
+    const domain = niceDomain(times, {
+      min: isFiniteNumber(minTime) ? minTime : undefined,
+      max: isFiniteNumber(maxTime) ? maxTime : undefined,
+    });
     return {
-      scale: scaleTime({ domain: niceDomain(times), range: [plot.left, plot.right] }),
+      scale: scaleTime({ domain, range: [plot.left, plot.right] }),
       values: times,
-      ticks: scaleLinear({ domain: niceDomain(times), range: [plot.left, plot.right] })
+      ticks: scaleLinear({ domain, range: [plot.left, plot.right] })
         .ticks(5)
         .map((value) => new Date(value)),
       type: 'time',
@@ -1051,7 +1108,7 @@ function renderTopLegend(svg, items, theme, plot) {
   const total = widths.reduce((sum, w) => sum + w, 0);
   let x = Math.max(plot.left, plot.right - total);
   const y = 14;
-  const legend = append(svg, svgEl('g', { class: 'vd-chart-legend' }));
+  const legend = append(svg, svgEl('g', { class: 'vd-chart-legend', 'aria-hidden': 'true' }));
   shown.forEach((item, index) => {
     append(
       legend,
@@ -1113,6 +1170,7 @@ function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle') {
         fill: cfg.color || theme.textColor,
         'font-size': 10,
         'text-anchor': anchor,
+        'aria-hidden': 'true',
       }),
       typeof cfg.format === 'function' ? cfg.format(value) : formatNumber(value),
     ),
@@ -1123,7 +1181,7 @@ function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle') {
  * Reference lines. `annotations: Array<{ y?, x?, label?, color?, dash? }>` —
  * `y` draws a horizontal line, `x` (numeric/category) a vertical one.
  */
-function drawAnnotations(svg, options, plot, xScale, yScale, theme) {
+function drawAnnotations(svg, options, plot, xScale, yScale, theme, clipId = null) {
   const annotations = toArray(options.annotations);
   if (!annotations.length) return;
   const group = append(
@@ -1132,6 +1190,7 @@ function drawAnnotations(svg, options, plot, xScale, yScale, theme) {
       class: 'vd-chart-annotations',
       role: 'graphics-object',
       'aria-roledescription': 'annotations',
+      'clip-path': clipId ? `url(#${clipId})` : null,
     }),
   );
   annotations.forEach((ann) => {
@@ -1225,7 +1284,7 @@ function renderBarChart(instance) {
     .filter((row) => row.x != null && isFiniteNumber(row.y));
 
   if (!rows.length) {
-    renderEmpty(svg, size, theme);
+    renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
 
@@ -1238,7 +1297,7 @@ function renderBarChart(instance) {
   const yDomain = niceDomain(
     rows.map((row) => row.y),
     {
-      includeZero: true,
+      includeZero: options.yIncludeZero !== false,
       min: options.yMin,
       max: options.yMax,
       tickCount: options.yTickCount,
@@ -1259,7 +1318,7 @@ function renderBarChart(instance) {
     categoricalX: true,
   });
 
-  drawAnnotations(svg, options, plot, xScale, yScale, theme);
+  drawAnnotations(svg, options, plot, xScale, yScale, theme, instance.clipId);
   const labels = dataLabelConfig(options);
   const markGroup = append(
     svg,
@@ -1338,7 +1397,7 @@ function renderMultiBarChart(instance) {
   const allRows = seriesList.flatMap((series) => series.rows);
 
   if (!allRows.length) {
-    renderEmpty(svg, size, theme);
+    renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
 
@@ -1356,7 +1415,7 @@ function renderMultiBarChart(instance) {
   const yDomain = niceDomain(
     allRows.map((row) => row.y),
     {
-      includeZero: true,
+      includeZero: options.yIncludeZero !== false,
       min: options.yMin,
       max: options.yMax,
       tickCount: options.yTickCount,
@@ -1376,7 +1435,7 @@ function renderMultiBarChart(instance) {
     categoricalX: true,
   });
 
-  drawAnnotations(svg, options, plot, xScale, yScale, theme);
+  drawAnnotations(svg, options, plot, xScale, yScale, theme, instance.clipId);
   const labels = dataLabelConfig(options);
   const markGroup = append(
     svg,
@@ -1486,7 +1545,7 @@ function renderLineLikeChart(instance, mode) {
     .filter((row) => row.x != null && isFiniteNumber(row.y));
 
   if (!rows.length) {
-    renderEmpty(svg, size, theme);
+    renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
 
@@ -1530,7 +1589,7 @@ function renderLineLikeChart(instance, mode) {
     categoricalX: xInfo.type === 'point' || xInfo.type === 'band',
   });
 
-  drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme);
+  drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme, instance.clipId);
   const labels = dataLabelConfig(options);
   const markGroup = append(
     svg,
@@ -1538,11 +1597,12 @@ function renderLineLikeChart(instance, mode) {
       class: `vd-chart-marks vd-chart-${mode}`,
       role: 'graphics-object',
       'aria-roledescription': `${mode} series`,
+      'clip-path': instance.clipId ? `url(#${instance.clipId})` : null,
     }),
   );
 
   if (mode === 'area' && options.fill !== false) {
-    const baseline = yScale(Math.max(0, yDomain[0]));
+    const baseline = yScale(Math.min(Math.max(0, yDomain[0]), yDomain[1]));
     append(
       markGroup,
       svgEl('path', {
@@ -1565,15 +1625,19 @@ function renderLineLikeChart(instance, mode) {
       'stroke-width': options.strokeWidth || 2,
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
+      ...(options.points === false
+        ? {
+            role: 'graphics-symbol',
+            'aria-roledescription': `${mode} series`,
+            'aria-label': options.title || options.ariaLabel || `${mode} series`,
+          }
+        : {}),
     }),
   );
 
   if (options.points !== false) {
     points.forEach((point) => {
-      const pointStroke =
-        pointColorScale && typeof options.color === 'function'
-          ? colorForRow(pointColorScale, point, theme)
-          : color;
+      const pointStroke = pointColorScale ? colorForRow(pointColorScale, point, theme) : color;
       const circle = svgEl('circle', {
         class: 'vd-chart-point',
         cx: point.x,
@@ -1631,7 +1695,7 @@ function renderMultiLineChart(instance, mode) {
   const allRows = seriesList.flatMap((series) => series.rows);
 
   if (!allRows.length) {
-    renderEmpty(svg, size, theme);
+    renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
 
@@ -1659,7 +1723,7 @@ function renderMultiLineChart(instance, mode) {
     categoricalX: xInfo.type === 'point' || xInfo.type === 'band',
   });
 
-  drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme);
+  drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme, instance.clipId);
   const labels = dataLabelConfig(options);
   const markGroup = append(
     svg,
@@ -1667,9 +1731,10 @@ function renderMultiLineChart(instance, mode) {
       class: `vd-chart-marks vd-chart-${mode}`,
       role: 'graphics-object',
       'aria-roledescription': `multi-series ${mode}`,
+      'clip-path': instance.clipId ? `url(#${instance.clipId})` : null,
     }),
   );
-  const baseline = yScale(Math.max(0, yDomain[0]));
+  const baseline = yScale(Math.min(Math.max(0, yDomain[0]), yDomain[1]));
 
   seriesList.forEach((series) => {
     const stroke = seriesColor(series, theme);
@@ -1812,7 +1877,7 @@ function renderScatterChart(instance) {
     .filter((row) => row.x != null && isFiniteNumber(row.y));
 
   if (!rows.length) {
-    renderEmpty(svg, size, theme);
+    renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
 
@@ -1841,7 +1906,7 @@ function renderScatterChart(instance) {
     categoricalX: xInfo.type === 'point' || xInfo.type === 'band',
   });
 
-  drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme);
+  drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme, instance.clipId);
   const labels = dataLabelConfig(options);
   const markGroup = append(
     svg,
@@ -1905,7 +1970,7 @@ function renderScatterChart(instance) {
 }
 
 function renderLegend(svg, rows, colorScale, theme, x, y) {
-  const legend = append(svg, svgEl('g', { class: 'vd-chart-legend' }));
+  const legend = append(svg, svgEl('g', { class: 'vd-chart-legend', 'aria-hidden': 'true' }));
   rows.slice(0, 8).forEach((row, index) => {
     const itemY = y + index * 20;
     append(
@@ -1953,22 +2018,25 @@ function renderDonutChart(instance) {
   const total = rows.reduce((sum, row) => sum + row.value, 0);
 
   if (!rows.length || total <= 0) {
-    renderEmpty(svg, size, theme);
+    renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
 
   const legendPos =
     typeof options.legend === 'object' && options.legend !== null ? options.legend.position : null;
   const showLegend = options.legend !== false;
-  const useTopLegend = showLegend && legendPos === 'top';
-  const legendSpace = !showLegend || useTopLegend || size.width < 520 ? 0 : 128;
+  const useTopLegend = showLegend && (legendPos === 'top' || size.width < 520);
+  const legendSpace = !showLegend || useTopLegend ? 0 : 128;
   const cx = (plot.left + plot.right - legendSpace) / 2;
   const cy = (plot.top + plot.bottom) / 2 + 5;
   const outerRadius = Math.max(
     28,
     Math.min(plot.right - plot.left - legendSpace, plot.bottom - plot.top) / 2,
   );
-  const ratio = Math.max(0, Math.min(0.9, Number(options.innerRadiusRatio ?? 0.62)));
+  const rawRatio = options.innerRadiusRatio;
+  const defaultRatio = instance.kind === 'pie' ? 0 : 0.62;
+  const parsedRatio = rawRatio == null ? defaultRatio : Number(rawRatio);
+  const ratio = Math.max(0, Math.min(0.9, Number.isNaN(parsedRatio) ? defaultRatio : parsedRatio));
   const innerRadius = outerRadius * ratio;
   const defaultColorScale = scaleOrdinal({
     domain: rows.map((row) => row.label),
@@ -2102,6 +2170,10 @@ class ChartInstance {
     this.theme = null;
     this.size = null;
     this.plot = null;
+    this.clipId = null;
+    this.addedRelativePosition = false;
+    this.touchTooltipMark = null;
+    this.onOutsidePointerDown = null;
     this.tooltipEl = null;
     this.render();
     this.setupResizeObserver();
@@ -2228,6 +2300,9 @@ class ChartInstance {
       this.themeObserver.disconnect();
       this.themeObserver = null;
     }
+    if (this.themeFrame != null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.themeFrame);
+    }
     this.themeFrame = null;
   }
 
@@ -2240,6 +2315,31 @@ class ChartInstance {
     this.target.appendChild(tooltip);
     this.tooltipEl = tooltip;
     return tooltip;
+  }
+
+  detachOutsideTouchListener() {
+    if (this.onOutsidePointerDown && typeof document !== 'undefined') {
+      document.removeEventListener('pointerdown', this.onOutsidePointerDown);
+      this.onOutsidePointerDown = null;
+    }
+    this.touchTooltipMark = null;
+  }
+
+  toggleTouchTooltip(mark, content, event) {
+    if (this.touchTooltipMark === mark && this.tooltipEl?.classList.contains('is-visible')) {
+      this.hideTooltip();
+      return;
+    }
+    this.showTooltip(content, event);
+    this.touchTooltipMark = mark;
+    if (!this.onOutsidePointerDown && typeof document !== 'undefined') {
+      this.onOutsidePointerDown = (e) => {
+        if (!this.target.contains(e.target)) {
+          this.hideTooltip();
+        }
+      };
+      document.addEventListener('pointerdown', this.onOutsidePointerDown);
+    }
   }
 
   showTooltip(content, event) {
@@ -2256,19 +2356,32 @@ class ChartInstance {
       x = markRect.left + markRect.width / 2 - rect.left;
       y = markRect.top - rect.top;
     }
-    tooltip.style.left = `${Math.max(8, Math.min(rect.width - 8, x))}px`;
-    tooltip.style.top = `${Math.max(18, Math.min(rect.height - 8, y))}px`;
+    const tipW = tooltip.offsetWidth || 0;
+    const tipH = tooltip.offsetHeight || 0;
+    const halfW = tipW / 2;
+    const minLeft = Math.min(rect.width / 2, Math.max(8, halfW + 8));
+    const maxLeft = Math.max(minLeft, rect.width - Math.max(8, halfW + 8));
+    const clampedLeft = Math.max(minLeft, Math.min(maxLeft, x));
+    const shouldFlip = y - tipH - 16 < 0;
+    tooltip.classList.toggle('is-flipped', shouldFlip);
+    const clampedTop = shouldFlip
+      ? Math.max(8, Math.min(Math.max(8, rect.height - tipH - 8), y))
+      : Math.max(Math.min(rect.height - 8, Math.max(18, tipH + 16)), Math.min(rect.height - 8, y));
+    tooltip.style.left = `${clampedLeft}px`;
+    tooltip.style.top = `${clampedTop}px`;
     tooltip.classList.add('is-visible');
   }
 
   hideTooltip() {
+    this.detachOutsideTouchListener();
     if (this.tooltipEl) {
-      this.tooltipEl.classList.remove('is-visible');
+      this.tooltipEl.classList.remove('is-visible', 'is-flipped');
     }
   }
 
   destroy() {
     if (this.destroyed) return;
+    this.detachOutsideTouchListener();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
@@ -2276,6 +2389,10 @@ class ChartInstance {
     this.teardownThemeObserver();
     this.target.innerHTML = '';
     this.target.classList.remove('vd-chart-root', `vd-chart-${this.kind}`);
+    if (this.addedRelativePosition) {
+      this.target.style.position = '';
+      this.addedRelativePosition = false;
+    }
     this.destroyed = true;
   }
 }

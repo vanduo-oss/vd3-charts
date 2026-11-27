@@ -573,7 +573,7 @@ describe('keyboard interaction', () => {
     expect(clicks).toHaveLength(0);
   });
 
-  it('interactive marks have tabindex="0"', () => {
+  it('interactive marks use roving tabindex="0" on the active mark and "-1" on siblings', () => {
     const el = target();
     track(
       BarChart({
@@ -583,10 +583,15 @@ describe('keyboard interaction', () => {
         y: 'val',
       }),
     );
-    const bars = el.querySelectorAll('rect.vd-chart-bar');
-    Array.from(bars).forEach((bar) => {
-      expect(bar.getAttribute('tabindex')).toBe('0');
+    const bars = Array.from(el.querySelectorAll('rect.vd-chart-bar')) as SVGRectElement[];
+    expect(bars[0].getAttribute('tabindex')).toBe('0');
+    bars.slice(1).forEach((bar) => {
+      expect(bar.getAttribute('tabindex')).toBe('-1');
     });
+    bars[0].focus();
+    bars[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(bars[0].getAttribute('tabindex')).toBe('-1');
+    expect(bars[1].getAttribute('tabindex')).toBe('0');
   });
 });
 
@@ -864,5 +869,145 @@ describe('color option and legend.position (v1.2.0)', () => {
     const rightLegendRect = multiBarEl.querySelector('.vd-chart-legend rect');
     expect(rightLegendRect).not.toBeNull();
     expect(Number(rightLegendRect!.getAttribute('x'))).toBeGreaterThan(400);
+  });
+
+  it('colors line and area points using a column field name', () => {
+    const el = target();
+    track(
+      LineChart({
+        target: el,
+        width: 480,
+        height: 260,
+        data: [
+          { x: 'A', y: 10, group: 'alpha' },
+          { x: 'B', y: 20, group: 'beta' },
+        ],
+        x: 'x',
+        y: 'y',
+        color: 'group',
+      }),
+    );
+    const points = Array.from(el.querySelectorAll('circle.vd-chart-point'));
+    expect(points).toHaveLength(2);
+    expect(points[0].getAttribute('stroke')).not.toBe(points[1].getAttribute('stroke'));
+  });
+
+  it('clamps area baseline within negative domains and clips marks to the plot box', () => {
+    const el = target();
+    track(
+      AreaChart({
+        target: el,
+        width: 480,
+        height: 260,
+        data: [
+          { x: 'A', y: -10 },
+          { x: 'B', y: -8 },
+        ],
+        x: 'x',
+        y: 'y',
+        yMax: -5,
+      }),
+    );
+    const marks = el.querySelector('.vd-chart-marks');
+    expect(marks?.getAttribute('clip-path')).toMatch(/^url\(#vd-chart-clip-\d+\)$/);
+    const areaD = el.querySelector('path.vd-chart-area-path')?.getAttribute('d') ?? '';
+    expect(areaD).not.toContain('NaN');
+    // Baseline should be clamped inside plot (top >= 20), not extrapolated negative above the SVG
+    const yCoords = Array.from(areaD.matchAll(/[ML]\s*[\d.-]+\s+([\d.-]+)/g)).map((m) =>
+      Number(m[1]),
+    );
+    expect(Math.min(...yCoords)).toBeGreaterThanOrEqual(20);
+  });
+
+  it('falls back to top legend on narrow polar charts (< 520px)', () => {
+    const el = target();
+    track(
+      DonutChart({
+        target: el,
+        width: 420,
+        height: 280,
+        data: [
+          { label: 'Desktop', value: 60 },
+          { label: 'Mobile', value: 40 },
+        ],
+      }),
+    );
+    const legendRect = el.querySelector('.vd-chart-legend rect');
+    expect(legendRect).not.toBeNull();
+    expect(Number(legendRect!.getAttribute('y'))).toBeLessThan(30);
+  });
+
+  it('honors yIncludeZero: false on bars and xMin/xMax on time scales', () => {
+    const barEl = target();
+    track(
+      BarChart({
+        target: barEl,
+        width: 480,
+        height: 260,
+        data: [
+          { x: 'A', y: 100 },
+          { x: 'B', y: 120 },
+        ],
+        x: 'x',
+        y: 'y',
+        yIncludeZero: false,
+      }),
+    );
+    const yTickTexts = Array.from(barEl.querySelectorAll('.vd-chart-axis-y text')).map(
+      (n) => n.textContent,
+    );
+    expect(yTickTexts).not.toContain('0');
+
+    const timeEl = target();
+    const xMin = new Date('2026-01-01T00:00:00Z').getTime();
+    track(
+      LineChart({
+        target: timeEl,
+        width: 480,
+        height: 260,
+        xScale: 'time',
+        xMin,
+        data: [
+          { x: new Date('2026-02-01T00:00:00Z'), y: 10 },
+          { x: new Date('2026-03-01T00:00:00Z'), y: 20 },
+        ],
+        x: 'x',
+        y: 'y',
+      }),
+    );
+    expect(timeEl.querySelectorAll('circle.vd-chart-point')).toHaveLength(2);
+  });
+
+  it('renders an empty accessible data table when data is empty and keeps window.VanduoCharts absent', () => {
+    const el = target();
+    track(BarChart({ target: el, data: [], x: 'cat', y: 'val', title: 'Empty Sales' }));
+    const table = el.querySelector('table.vd-chart-data-table');
+    expect(table).not.toBeNull();
+    expect(table?.querySelector('caption')?.textContent).toBe('Empty Sales');
+    expect((window as unknown as Record<string, unknown>).VanduoCharts).toBeUndefined();
+  });
+
+  it('dismisses touch tooltips when tapping outside the chart and restores container position on destroy', () => {
+    const el = target();
+    const chart = BarChart({
+      target: el,
+      width: 400,
+      height: 240,
+      data: BAR_ROWS,
+      x: 'cat',
+      y: 'val',
+    });
+    const bar = el.querySelector('rect.vd-chart-bar')!;
+    const touchUp = new Event('pointerup', { bubbles: true });
+    Object.defineProperty(touchUp, 'pointerType', { value: 'touch' });
+    bar.dispatchEvent(touchUp);
+    const tip = el.querySelector('.vd-chart-tooltip')!;
+    expect(tip.classList.contains('is-visible')).toBe(true);
+
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(tip.classList.contains('is-visible')).toBe(false);
+
+    chart.destroy();
+    expect(el.style.position).toBe('');
   });
 });
