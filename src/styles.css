@@ -44,6 +44,10 @@
   opacity: 1;
 }
 
+.vd-chart-tooltip.is-flipped {
+  transform: translate(-50%, 0.75rem);
+}
+
 /* Dark theme overrides — tooltip */
 [data-theme="dark"] .vd-chart-tooltip {
   background: color-mix(in srgb, var(--vd-bg-primary, #1a1d20) 96%, transparent);
@@ -62,7 +66,7 @@
 }
 
 /* Focus indicator for interactive chart marks (keyboard navigation) */
-.vd-chart-root [tabindex="0"]:focus-visible {
+.vd-chart-root [tabindex]:focus-visible {
   outline: 2px solid var(--vd-color-primary, #5c7cfa);
   outline-offset: 1px;
 }

@@ -16,6 +16,7 @@ entry to share the theme; choose `/css` or `/css/core`, not both.
   title/description, a visible data table, and the `bar-click` event.
 - [Pie with theme refresh](recipes/pie.vue): complete data and a template ref.
   A pie defaults to a filled center; a donut defaults to a 0.62 inner radius.
+  `VdLineChart`, `VdAreaChart`, `VdScatterChart`, and `VdDonutChart` share the same prop/event surface as these recipes.
 
 Copy a recipe and replace its data. Keep stable row `id` values when data may
 reorder; mark focus follows the id, then category/x and series. Removing a

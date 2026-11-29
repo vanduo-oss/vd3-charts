@@ -6,7 +6,7 @@
 
 SVG bar, line, area, scatter, donut, and pie charts for Vue 3, plus a framework-agnostic core. Peer: `vue >=3.3.0`.
 
-**Status: 1.2.0.** `VD_CHARTS_VERSION` matches the package version. Guides: [vd3.vanduo.dev](https://vd3.vanduo.dev/). Agents: [SKILL.md](./SKILL.md).
+**Status: 1.2.1.** `VD_CHARTS_VERSION` matches the package version. Guides: [vd3.vanduo.dev](https://vd3.vanduo.dev/). Agents: [SKILL.md](./SKILL.md).
 
 ## Install
 

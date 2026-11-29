@@ -17,14 +17,10 @@ pnpm install
 
 ## Gates
 
+Run `pnpm run release:check` to execute the full local pre-publish gate suite (audit, lint, format, stylelint, unit tests, build, `test:skills`, `test:types`, Playwright e2e, strict OpenSpec validation, and tarball pack smoke) without publishing:
+
 ```sh
-pnpm lint
-pnpm format:check
-pnpm stylelint
-pnpm test
-pnpm build
-pnpm test:types
-pnpm test:e2e
+pnpm run release:check
 ```
 
 `test:types` and `test:e2e` consume `dist/` — run `pnpm build` first.
@@ -32,10 +28,7 @@ Install Chromium once: `pnpm exec playwright install chromium`.
 
 ## CI cost
 
-`.github/workflows/ci.yml` is one job with `timeout-minutes: 15`. It runs
-lint, format, stylelint, unit tests, build, skill checks, types, and
-Chromium packaging smoke. GitHub bills minutes used, not the timeout. This
-branch has not been run remotely.
+`.github/workflows/ci.yml` runs two jobs: `build-test` (Node 26, `timeout-minutes: 15`, full gate suite including Playwright Chromium and pack smoke) and `node-20` (Node 20.19.0 consumer engine-floor install, unit tests, and build). GitHub bills minutes used, not the timeout.
 
 ## OpenSpec
 
