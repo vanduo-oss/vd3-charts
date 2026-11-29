@@ -2,7 +2,7 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
-## 1.2.1 — Unreleased
+## 1.2.1 — 2026-11-29
 
 ### Fixed
 
