@@ -75,7 +75,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@fission-ai/openspec": "1.14.3",
+    "@fission-ai/openspec": "2.3.0",
     "@playwright/test": "1.63.0",
     "@typescript-eslint/parser": "8.69.0",
     "@vue/test-utils": "2.5.0",
