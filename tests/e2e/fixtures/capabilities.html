@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vd3-charts v2 capabilities smoke</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/dist/vd3-charts.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: system-ui, sans-serif;
+        background: #ffffff;
+      }
+      .chart {
+        width: 640px;
+        height: 360px;
+        margin-bottom: 24px;
+      }
+    </style>
+    <script type="importmap">
+      { "imports": { "vue": "/node_modules/vue/dist/vue.esm-browser.js" } }
+    </script>
+  </head>
+  <body>
+    <div id="gauge" class="chart"></div>
+    <div id="heatmap" class="chart"></div>
+    <div id="boxplot" class="chart"></div>
+    <div id="candlestick" class="chart"></div>
+    <div id="histogram" class="chart"></div>
+    <div id="waterfall" class="chart"></div>
+    <div id="funnel" class="chart"></div>
+    <div id="radar" class="chart"></div>
+    <div id="bubble" class="chart"></div>
+    <div id="combo" class="chart"></div>
+    <div id="zoom" class="chart"></div>
+    <div id="crosshair" class="chart"></div>
+    <div id="stacked" class="chart"></div>
+    <div id="animated" class="chart"></div>
+    <div id="bar-export" class="chart"></div>
+
+    <script type="module">
+      import {
+        createChart,
+        BarChart,
+        LineChart,
+        listChartTypes,
+        VD_CHARTS_VERSION,
+      } from '/dist/index.js';
+
+      window.chartsVersion = VD_CHARTS_VERSION;
+      window.chartTypes = listChartTypes();
+      window.instances = {};
+      window.animateCalls = 0;
+      const originalAnimate = Element.prototype.animate;
+      Element.prototype.animate = function (...args) {
+        window.animateCalls += 1;
+        return originalAnimate.apply(this, args);
+      };
+
+      const mk = (id, type, options) => {
+        window.instances[id] = createChart(type, {
+          target: `#${id}`,
+          width: 640,
+          height: 360,
+          ...options,
+        });
+      };
+
+      mk('gauge', 'gauge', { data: [{ value: 72, max: 100 }], title: 'Gauge' });
+      mk('heatmap', 'heatmap', {
+        data: [
+          { x: 'Mon', y: 'AM', value: 3 },
+          { x: 'Mon', y: 'PM', value: 8 },
+          { x: 'Tue', y: 'AM', value: 5 },
+        ],
+      });
+      mk('boxplot', 'boxplot', { data: [{ label: 'A', values: [1, 2, 3, 4, 30] }] });
+      mk('candlestick', 'candlestick', {
+        data: [
+          { x: 'd1', open: 10, high: 15, low: 8, close: 12 },
+          { x: 'd2', open: 12, high: 14, low: 9, close: 10 },
+        ],
+      });
+      mk('histogram', 'histogram', {
+        data: [{ value: 1 }, { value: 2 }, { value: 2 }, { value: 9 }],
+        bins: 2,
+      });
+      mk('waterfall', 'waterfall', {
+        data: [
+          { label: 'Start', value: 100 },
+          { label: 'Cost', value: -30 },
+          { label: 'End', value: 70, total: true },
+        ],
+      });
+      mk('funnel', 'funnel', {
+        data: [
+          { label: 'Visited', value: 1000 },
+          { label: 'Bought', value: 250 },
+        ],
+      });
+      mk('radar', 'radar', {
+        data: [
+          { axis: 'Speed', A: 80, B: 60 },
+          { axis: 'Power', A: 50, B: 90 },
+        ],
+        series: [{ name: 'A' }, { name: 'B' }],
+      });
+      mk('bubble', 'bubble', {
+        data: [
+          { x: 1, y: 2, r: 5 },
+          { x: 2, y: 3, r: 40 },
+        ],
+      });
+      mk('combo', 'combo', {
+        data: [
+          { x: 'Jan', revenue: 120, deals: 8 },
+          { x: 'Feb', revenue: 180, deals: 12 },
+        ],
+        series: [
+          { name: 'Revenue', y: 'revenue', type: 'bar' },
+          { name: 'Deals', y: 'deals', type: 'line', axis: 'right' },
+        ],
+        yAxisRight: { label: 'Deals' },
+      });
+
+      const months = Array.from({ length: 12 }, (_, i) => ({ x: i, y: (i % 4) + 1 }));
+      mk('zoom', 'line', {
+        data: months,
+        zoom: { x: true, brush: true, wheel: true },
+        title: 'Zoom',
+      });
+      mk('crosshair', 'line', {
+        series: [
+          { name: 'A', data: months.map((m) => ({ x: m.x, y: m.y })) },
+          { name: 'B', data: months.map((m) => ({ x: m.x, y: m.y * 2 })) },
+        ],
+        x: 'x',
+        y: 'y',
+        crosshair: true,
+        title: 'Crosshair',
+      });
+      mk('stacked', 'bar', {
+        series: [
+          {
+            name: 'A',
+            data: [
+              { x: 'p', y: 60 },
+              { x: 'q', y: 30 },
+            ],
+          },
+          {
+            name: 'B',
+            data: [
+              { x: 'p', y: 40 },
+              { x: 'q', y: 20 },
+            ],
+          },
+        ],
+        x: 'x',
+        y: 'y',
+        stack: true,
+        legend: { toggle: true },
+        title: 'Stacked',
+      });
+      mk('animated', 'bar', {
+        data: [
+          { x: 'a', y: 3 },
+          { x: 'b', y: 7 },
+        ],
+        x: 'x',
+        y: 'y',
+        animation: { duration: 250, stagger: 30 },
+        title: 'Animated',
+      });
+      window.instances['bar-export'] = BarChart({
+        target: '#bar-export',
+        data: [
+          { month: 'Jan', value: 120 },
+          { month: 'Feb', value: 180 },
+        ],
+        x: 'month',
+        y: 'value',
+        title: 'Export',
+      });
+
+      // Count non-background pixels of a PNG data URL (spec: > 1000).
+      window.pngNonBackground = async (dataUrl, background = '#ffffff') => {
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = dataUrl;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let count = 0;
+        const bg = [255, 255, 255];
+        for (let i = 0; i < px.length; i += 4) {
+          if (
+            Math.abs(px[i] - bg[0]) > 8 ||
+            Math.abs(px[i + 1] - bg[1]) > 8 ||
+            Math.abs(px[i + 2] - bg[2]) > 8
+          ) {
+            count += 1;
+          }
+        }
+        return { count, w: canvas.width, h: canvas.height };
+      };
+
+      window.__ready = true;
+    </script>
+  </body>
+</html>

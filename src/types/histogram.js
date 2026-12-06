@@ -6,16 +6,7 @@
 // The value accessor is `options.value` / `options.x` (default `value`, falling
 // back to `x`).
 
-import { registerChartType } from '../registry.js';
-import {
-  append,
-  createAccessor,
-  isFiniteNumber,
-  svgEl,
-  toArray,
-  toNumber,
-  unique,
-} from '../util.js';
+import { createAccessor, isFiniteNumber, svgEl, toArray, toNumber } from '../util.js';
 import { scaleBand } from '../scales.js';
 import {
   buildYScales,
@@ -149,4 +140,4 @@ function renderHistogram(instance) {
   });
 }
 
-registerChartType('histogram', { defaults: { bins: 10 }, render: renderHistogram });
+export const histogramChartType = { defaults: { bins: 10 }, render: renderHistogram };

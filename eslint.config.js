@@ -18,6 +18,7 @@ export default [
       sourceType: 'module',
       globals: {
         window: 'readonly',
+        matchMedia: 'readonly',
         document: 'readonly',
         navigator: 'readonly',
         console: 'readonly',
@@ -43,6 +44,7 @@ export default [
         KeyboardEvent: 'readonly',
         MouseEvent: 'readonly',
         URL: 'readonly',
+        Blob: 'readonly',
         CSS: 'readonly',
       },
     },

@@ -31,6 +31,43 @@ export interface AxisOptions {
   label?: string;
 }
 
+/** Secondary right y axis options (`yAxisRight`). */
+export interface RightAxisOptions {
+  label?: string;
+  format?: (value: number) => string;
+  tickCount?: number;
+}
+
+/** Zoom interaction options. */
+export interface ZoomOptions {
+  /** Zoom/narrow the x domain. */
+  x?: boolean;
+  /** Zoom/narrow the y domain. */
+  y?: boolean;
+  /** Brush-drag on the plot background selects a region. */
+  brush?: boolean;
+  /** Wheel-zoom around the cursor. */
+  wheel?: boolean;
+}
+
+/** WAAPI mark animation options (`animation`). */
+export interface AnimationOptions {
+  duration?: number;
+  easing?: string;
+  delay?: number;
+  /** Per-mark delay increment. */
+  stagger?: number;
+}
+
+export type YScaleType = 'linear' | 'log' | 'sqrt' | 'symlog';
+export type CurveType = 'linear' | 'step' | 'monotone';
+export type TimeTicksMode = 'calendar' | 'linear';
+export type Direction = 'ltr' | 'rtl';
+export type PaletteOption = 'default' | 'colorblind' | string[];
+/** `stack: true | 'percent' | group key (field name or function)`. */
+export type StackOption =
+  boolean | 'percent' | string | ((series: Series, index: number) => string);
+
 export type ChartMargin = number | { top?: number; right?: number; bottom?: number; left?: number };
 
 /** Context object passed to a function `tooltip`. */
@@ -51,7 +88,7 @@ export interface TooltipContext<T = Row> {
 export type TooltipOption<T = Row> =
   string | false | ((datum: T, context: TooltipContext<T>) => string | false);
 
-/** One series in a multi-series cartesian chart (bar / line / area). */
+/** One series in a multi-series cartesian chart (bar / line / area / combo). */
 export interface Series<T = Row> {
   name: string;
   /** y accessor for this series (falls back to the chart-level `y`). */
@@ -60,10 +97,18 @@ export interface Series<T = Row> {
   data?: T[];
   /** Explicit color; defaults to the next theme palette slot. */
   color?: string;
+  /** Bind this series to the secondary right y axis (`'right'`) — needs `yAxisRight`. */
+  axis?: 'left' | 'right';
+  /** Combo charts: `'bar'` (default) or `'line'` overlay. */
+  type?: 'bar' | 'line';
+  /** Hidden series are excluded from render and domain (legend toggle persists this). */
+  hidden?: boolean;
 }
 
 export interface LegendOptions {
   position?: 'top' | 'right';
+  /** Render legend items as toggle buttons (click/Enter hides the series). */
+  toggle?: boolean;
 }
 
 export interface DataLabelsOption {
@@ -143,6 +188,39 @@ export interface CartesianChartOptions<T = Row> extends BaseChartOptions<T> {
   /** Reference lines drawn across the plot. */
   annotations?: Annotation[];
   onPointClick?: (e: ClickEvent<T>) => void;
+  // --- v2 capabilities (defaults = 1.x behavior) ---
+  /** Vertical scale type (default `'linear'`). */
+  yScale?: YScaleType;
+  /** Scale type for the secondary right axis (defaults to `yScale`). */
+  yScaleRight?: YScaleType;
+  /** Secondary right y axis; series bind via `series[].axis = 'right'`. */
+  yAxisRight?: RightAxisOptions;
+  /** Implicit single series' axis side. */
+  axis?: 'left' | 'right';
+  /** Target number of x ticks; on time axes selects calendar intervals. */
+  xTickCount?: number;
+  /** Time tick mode: `'calendar'` (default when `xTickCount` set) or `'linear'` (1.x epochs). */
+  timeTicks?: TimeTicksMode;
+  /** Line/area curve smoothing (default `'linear'`). */
+  curve?: CurveType;
+  /** Bridge null y gaps (default `true` = 1.x); `false` splits the path. */
+  connectNulls?: boolean;
+  /** Stack bar/area series. */
+  stack?: StackOption;
+  /** Zoom interaction (brush/wheel/keyboard) + `instance.resetZoom()`. */
+  zoom?: ZoomOptions;
+  /** Crosshair + shared nearest-x tooltip on line/area/scatter. */
+  crosshair?: boolean;
+  /** WAAPI mark animation; `false` (default) renders instantly. */
+  animation?: boolean | AnimationOptions;
+  /** BCP-47 locale for all Intl output (ticks, labels, tooltip, aria, table). */
+  locale?: string;
+  /** Layout direction. */
+  direction?: Direction;
+  /** Categorical palette preset or per-index colors. */
+  palette?: PaletteOption;
+  /** Legend click-toggle (alias for `legend: { toggle: true }`). */
+  legendToggle?: boolean;
 }
 
 export interface BarChartOptions<T = Row> extends CartesianChartOptions<T> {
@@ -181,6 +259,35 @@ export interface PieChartOptions<T = Row> extends BaseChartOptions<T> {
   onSliceClick?: (e: ClickEvent<T>) => void;
 }
 
+/** Options for plugin chart types (gauge, heatmap, boxplot, candlestick, histogram, waterfall, funnel, radar, bubble, combo). */
+export interface PluginChartOptions<T = Row> extends CartesianChartOptions<T> {
+  /** Bubble radius accessor. */
+  r?: Accessor<T, number>;
+  /** Histogram bins: count or explicit thresholds. */
+  bins?: number | number[];
+  /** Gauge thresholds. */
+  thresholds?: Array<{ value: number; color?: string }>;
+  /** Candlestick OHLC accessors. */
+  open?: Accessor<T, number>;
+  high?: Accessor<T, number>;
+  low?: Accessor<T, number>;
+  close?: Accessor<T, number>;
+  /** Boxplot raw values accessor. */
+  values?: Accessor<T, number[]>;
+  /** Heatmap sequential color scale `[low, high]`. */
+  colorScale?: [string, string];
+  /** Gauge min/max overrides. */
+  min?: number;
+  max?: number;
+  /** Up/down colors for candlestick/waterfall. */
+  upColor?: string;
+  downColor?: string;
+  totalColor?: string;
+  /** Bubble radius pixel range. */
+  minRadius?: number;
+  maxRadius?: number;
+}
+
 /** Lifecycle hooks emitted by a chart instance to `on()` listeners. */
 export type ChartLifecycleHook = 'beforeRender' | 'afterRender' | 'beforeUpdate' | 'destroy';
 
@@ -204,6 +311,14 @@ export interface ChartInstance {
   setRenderer(name: string): ChartInstance;
   /** Pointer hit test delegated to the active renderer. */
   hitTest(x: number, y: number): RendererHitTest | null;
+  /** Clear the zoom view (brush/wheel/keyboard) and re-render with the full domain. */
+  resetZoom(): ChartInstance;
+  /** Standalone SVG string of the chart with the resolved theme inlined. */
+  toSVG(): string;
+  /** The visible data table serialized as CSV (locale-formatted cells). */
+  toCSV(): string;
+  /** Rasterize the chart to a PNG data URL (`{ scale = 2, background }`). */
+  toPNG(options?: { scale?: number; background?: string }): Promise<string>;
 }
 
 export interface RendererHitTest {
@@ -242,8 +357,9 @@ export function unregisterChartType(kind: string): boolean;
 export function getChartType(kind: string): ChartTypeDefinition | undefined;
 export function listChartTypes(): string[];
 
-/** Any chart's options (cartesian family or pie/donut). */
-export type AnyChartOptions<T = Row> = CartesianChartOptions<T> | PieChartOptions<T>;
+/** Any chart's options (cartesian family, pie/donut, or plugin types). */
+export type AnyChartOptions<T = Row> =
+  CartesianChartOptions<T> | PieChartOptions<T> | PluginChartOptions<T>;
 
 /** Generic factory: registry → built-ins → `BarChart` fallback for unknown types. */
 export function createChart<T = Row>(
@@ -271,6 +387,7 @@ export interface LinearScale {
   domain(): [number, number];
   range(): [number, number];
   ticks(count?: number): number[];
+  invert(pixel: number): number | null;
 }
 
 export interface BandScale {
@@ -294,6 +411,7 @@ export interface TimeScale {
   domain(): Date[];
   range(): [number, number];
   ticks(count?: number): Date[];
+  invert(pixel: number): Date | null;
 }
 
 export type OrdinalScale = ((value: unknown) => string) & {
@@ -320,6 +438,53 @@ export function scalePoint(config?: {
 }): PointScale;
 export function scaleOrdinal(config?: { domain?: unknown[]; range?: string[] }): OrdinalScale;
 
+export interface ContinuousScale {
+  (value: number): number | null;
+  domain(): [number, number];
+  range(): [number, number];
+  ticks(count?: number): number[];
+  invert?(pixel: number): number | null;
+}
+
+/** log10 scale (domain must be > 0; non-positive values map to `null`). */
+export function scaleLog(config?: {
+  domain?: [number, number];
+  range?: [number, number];
+  ticks?: (min: number, max: number, count?: number) => number[];
+}): ContinuousScale & { transformLabel: string };
+/** Square-root scale (sign-preserving for negative domains). */
+export function scaleSqrt(config?: {
+  domain?: [number, number];
+  range?: [number, number];
+}): ContinuousScale & { transformLabel: string };
+/** Symlog scale: linear within ±`linearThreshold` (default 1), log beyond. */
+export function scaleSymlog(config?: {
+  domain?: [number, number];
+  range?: [number, number];
+  linearThreshold?: number;
+}): ContinuousScale & { transformLabel: string };
+/** Resolve a continuous scale by option name; `undefined`/`'linear'` → `scaleLinear`. */
+export function resolveContinuousScale(
+  name: 'linear' | 'log' | 'sqrt' | 'symlog' | undefined | null,
+  config?: { domain?: [number, number]; range?: [number, number] },
+): ContinuousScale;
+/** Calendar-aware time ticks: `{ ticks: number[] (epoch ms), interval }`. */
+export function timeIntervalTicks(
+  domain: [number | Date, number | Date],
+  count?: number,
+): { ticks: number[]; interval: string; span: number };
+
+/** Multi-level calendar-aware time tick label for an interval name. */
+export function formatTimeTick(value: Date | number, interval: string, locale?: string): string;
+
+/**
+ * Install a global number-formatter override for all number output (ticks, data
+ * labels, tooltips, aria-labels, data table). Pass `null` to restore default.
+ */
+export function setNumberFormatter(fn: ((value: number) => string) | null): void;
+/** The installed global number formatter, or `null`. */
+export function getNumberFormatter(): ((value: number) => string) | null;
+
 export function createAccessor<T = Row, R = unknown>(
   accessor: Accessor<T, R> | undefined,
   fallback?: Accessor<T, R>,
@@ -339,8 +504,23 @@ export function niceDomain(
   options?: boolean | { includeZero?: boolean; min?: number; max?: number; tickCount?: number },
 ): [number, number];
 
-export function linePath(points: Array<{ x: number; y: number }>): string;
-export function areaPath(points: Array<{ x: number; y: number }>, baselineY: number): string;
+export function linePath(
+  points: Array<{ x: number; y: number | null }>,
+  curve?: CurveType,
+  connectNulls?: boolean,
+): string;
+export function areaPath(
+  points: Array<{ x: number; y: number | null }>,
+  baselineY: number,
+  curve?: CurveType,
+  connectNulls?: boolean,
+): string;
+/** Stacked area path between upper and lower (cumulative) point lists. */
+export function stackedAreaPath(
+  upperPoints: Array<{ x: number; y: number }>,
+  lowerPoints: Array<{ x: number; y: number }>,
+  curve?: CurveType,
+): string;
 export function arcPath(
   cx: number,
   cy: number,

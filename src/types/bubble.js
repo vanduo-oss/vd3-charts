@@ -6,7 +6,6 @@
 //     r: 'r', minRadius: 3, maxRadius: 18,
 //   })
 
-import { registerChartType } from '../registry.js';
 import { createAccessor, isFiniteNumber, svgEl, toArray, toNumber } from '../util.js';
 import { scaleSqrt } from '../scales.js';
 import {
@@ -116,4 +115,4 @@ function renderBubble(instance) {
   });
 }
 
-registerChartType('bubble', { render: renderBubble });
+export const bubbleChartType = { render: renderBubble };

@@ -6,7 +6,6 @@
 //   })
 //   // a row with `total: true` draws from zero to its absolute value.
 
-import { registerChartType } from '../registry.js';
 import {
   append,
   createAccessor,
@@ -161,4 +160,4 @@ function renderWaterfall(instance) {
   });
 }
 
-registerChartType('waterfall', { render: renderWaterfall });
+export const waterfallChartType = { render: renderWaterfall };

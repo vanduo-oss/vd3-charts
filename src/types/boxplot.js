@@ -6,7 +6,6 @@
 //
 // Raw `values` arrays are summarized with linear-interpolation quartiles.
 
-import { registerChartType } from '../registry.js';
 import {
   append,
   createAccessor,
@@ -16,14 +15,13 @@ import {
   toNumber,
   unique,
 } from '../util.js';
-import { niceDomain, scaleBand, scaleLinear } from '../scales.js';
+import { scaleBand } from '../scales.js';
 import {
   buildYScales,
   createSvgShell,
   drawAnnotations,
   drawCartesianAxes,
   renderEmpty,
-  viewBounds,
 } from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
 
@@ -234,4 +232,4 @@ function renderBoxplot(instance) {
   });
 }
 
-registerChartType('boxplot', { render: renderBoxplot });
+export const boxplotChartType = { render: renderBoxplot };

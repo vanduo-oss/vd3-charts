@@ -49,7 +49,7 @@
 }
 
 /* Dark theme overrides — tooltip */
-[data-theme="dark"] .vd-chart-tooltip {
+[data-theme='dark'] .vd-chart-tooltip {
   background: color-mix(in srgb, var(--vd-bg-primary, #1a1d20) 96%, transparent);
   border-color: color-mix(in srgb, var(--vd-border-color, #495057) 72%, transparent);
   color: var(--vd-text-primary, #e9ecef);
@@ -121,17 +121,156 @@
 }
 
 .vd-chart-data-table:not(.vd-chart-sr-only) th {
-  background: color-mix(in srgb, var(--vd-bg-primary, #ffffff) 90%, var(--vd-border-color, #dee2e6));
+  background: color-mix(
+    in srgb,
+    var(--vd-bg-primary, #ffffff) 90%,
+    var(--vd-border-color, #dee2e6)
+  );
   font-weight: 600;
 }
 
-[data-theme="dark"] .vd-chart-data-table:not(.vd-chart-sr-only) th {
-  background: color-mix(in srgb, var(--vd-bg-primary, #1a1d20) 88%, var(--vd-border-color, #495057));
+[data-theme='dark'] .vd-chart-data-table:not(.vd-chart-sr-only) th {
+  background: color-mix(
+    in srgb,
+    var(--vd-bg-primary, #1a1d20) 88%,
+    var(--vd-border-color, #495057)
+  );
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) .vd-chart-data-table:not(.vd-chart-sr-only) th {
-    background: color-mix(in srgb, var(--vd-bg-primary, #1a1d20) 88%, var(--vd-border-color, #495057));
+    background: color-mix(
+      in srgb,
+      var(--vd-bg-primary, #1a1d20) 88%,
+      var(--vd-border-color, #495057)
+    );
   }
 }
 
+/* --- v2 capabilities ------------------------------------------------------- */
+
+/* Hover emphasis for marks (themeable via .vd-chart-mark-active) */
+.vd-chart-marks :hover {
+  opacity: 1;
+  filter: saturate(1.15);
+}
+
+.vd-chart-marks .vd-chart-mark-active {
+  opacity: 1;
+  stroke-width: 3;
+}
+
+.vd-chart-marks > * {
+  transition: opacity 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-chart-marks > * {
+    transition: none;
+  }
+}
+
+/* Legend toggle items + "+N more" pager */
+.vd-chart-legend-item {
+  cursor: pointer;
+}
+
+.vd-chart-legend-item:focus-visible {
+  outline: 2px solid var(--vd-color-primary, #5c7cfa);
+  outline-offset: 1px;
+}
+
+.vd-chart-legend-item-hidden {
+  opacity: 0.38;
+}
+
+.vd-chart-legend-more {
+  cursor: pointer;
+}
+
+.vd-chart-legend-more:focus-visible {
+  outline: 2px solid var(--vd-color-primary, #5c7cfa);
+  outline-offset: 1px;
+}
+
+/* Zoom brush rubber-band rect */
+.vd-chart-brush-rect {
+  pointer-events: none;
+}
+
+/* Crosshair guide + dots */
+.vd-chart-crosshair {
+  pointer-events: none;
+}
+
+/* Shared crosshair tooltip rows */
+.vd-chart-crosshair-tooltip .vd-chart-tooltip-header {
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+
+.vd-chart-crosshair-tooltip .vd-chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.vd-chart-crosshair-tooltip .vd-chart-tooltip-swatch {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 2px;
+  flex: none;
+}
+
+.vd-chart-crosshair-tooltip .vd-chart-tooltip-value {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* RTL: keep legend text anchored sensibly when the svg is mirrored */
+.vd-chart-rtl .vd-chart-legend text {
+  text-anchor: end;
+}
+
+/* Dark chrome fallbacks (matching the tooltip/table dark rules above) */
+[data-theme='dark'] .vd-chart-root {
+  color: var(--vd-text-primary, #e9ecef);
+}
+
+[data-theme='dark'] .vd-chart-empty {
+  color: var(--vd-text-muted, #adb5bd);
+}
+
+[data-theme='dark'] .vd-chart-data-table:not(.vd-chart-sr-only) {
+  color: var(--vd-text-primary, #e9ecef);
+}
+
+[data-theme='dark'] .vd-chart-data-table:not(.vd-chart-sr-only) caption {
+  color: var(--vd-text-primary, #e9ecef);
+}
+
+[data-theme='dark'] .vd-chart-data-table:not(.vd-chart-sr-only) th,
+[data-theme='dark'] .vd-chart-data-table:not(.vd-chart-sr-only) td {
+  border-color: var(--vd-border-color, #495057);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .vd-chart-root {
+    color: var(--vd-text-primary, #e9ecef);
+  }
+
+  :root:not([data-theme]) .vd-chart-empty {
+    color: var(--vd-text-muted, #adb5bd);
+  }
+
+  :root:not([data-theme]) .vd-chart-data-table:not(.vd-chart-sr-only),
+  :root:not([data-theme]) .vd-chart-data-table:not(.vd-chart-sr-only) caption {
+    color: var(--vd-text-primary, #e9ecef);
+  }
+
+  :root:not([data-theme]) .vd-chart-data-table:not(.vd-chart-sr-only) th,
+  :root:not([data-theme]) .vd-chart-data-table:not(.vd-chart-sr-only) td {
+    border-color: var(--vd-border-color, #495057);
+  }
+}

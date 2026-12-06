@@ -11,8 +11,7 @@
 //     yAxisRight: { label: 'Deals' },
 //   })
 
-import { registerChartType } from '../registry.js';
-import { append, isFiniteNumber, svgEl, toArray, unique } from '../util.js';
+import { append, isFiniteNumber, svgEl, unique } from '../util.js';
 import { scaleBand } from '../scales.js';
 import { linePath } from '../curves.js';
 import {
@@ -25,7 +24,6 @@ import {
   renderEmpty,
   seriesColor,
   seriesLegendItems,
-  viewBounds,
   yInfoForSeries,
 } from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
@@ -220,4 +218,4 @@ function renderCombo(instance) {
   }
 }
 
-registerChartType('combo', { render: renderCombo });
+export const comboChartType = { render: renderCombo };

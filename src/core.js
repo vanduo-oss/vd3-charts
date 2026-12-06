@@ -1,66 +1,28 @@
 import { createHookEmitter, getChartType, registerBuiltinChartType } from './registry.js';
 import { getRenderer, listRenderers, resolveRenderer } from './renderers.js';
 import {
-  DEFAULT_HEIGHT,
-  DEFAULT_MARGIN,
-  DEFAULT_WIDTH,
-  POLAR_MARGIN,
-  SVG_NS,
   append,
   createAccessor,
   dataTableContribution,
-  getPlotBox,
   hasWindow,
-  isElement,
   isFiniteNumber,
-  measureTarget,
-  nextId,
-  normalizeMargin,
-  readPathValue,
   resolveTarget,
   setText,
   svgEl,
   toArray,
   toNumber,
-  toTime,
-  isDateLike,
   unique,
 } from './util.js';
-import { COLORBLIND_COLORS, DEFAULT_COLORS, resolvePalette, resolveTheme } from './theme.js';
-import {
-  niceDomain,
-  resolveContinuousScale,
-  scaleBand,
-  scaleLinear,
-  scaleOrdinal,
-  scalePoint,
-  scaleTime,
-  ticks,
-} from './scales.js';
+import { resolveTheme } from './theme.js';
+import { niceDomain, scaleBand, scaleOrdinal } from './scales.js';
 import { TAU, arcPath, areaPath, linePath, polarPoint, stackedAreaPath } from './curves.js';
-import {
-  createFormatter,
-  formatCategory,
-  formatNumber,
-  formatTimeTick,
-  formatTick,
-  getNumberFormatter,
-  setNumberFormatter,
-} from './format.js';
-import { setupInteractions } from './interaction.js';
-import { animationConfig, applyMarkAnimations, captureMarkRects } from './animate.js';
-import { chartToCSV, chartToPNG, chartToSVG } from './export.js';
-import './types/index.js';
+import { createFormatter, formatCategory } from './format.js';
 import { computeStack, stackKeyOf } from './stacking.js';
 import {
   attachClick,
   attachTooltip,
-  buildYScales,
-  isCssColorString,
-  renderLegend,
-  viewBounds,
-  yInfoForSeries,
   buildSeriesList,
+  buildYScales,
   colorForRow,
   createSvgShell,
   dataLabelConfig,
@@ -69,16 +31,24 @@ import {
   drawDataLabel,
   getColorScale,
   inferXScale,
+  isCssColorString,
   makeInteractive,
   mapX,
   renderCartesianLegend,
   renderDataTable,
-  renderTopLegend,
   renderEmpty,
+  renderLegend,
+  renderTopLegend,
   seriesColor,
   seriesLegendItems,
   setupKeyboardNavigation,
+  viewBounds,
+  yInfoForSeries,
 } from './chrome.js';
+import { setupInteractions } from './interaction.js';
+import { animationConfig, applyMarkAnimations, captureMarkRects } from './animate.js';
+import { chartToCSV, chartToPNG, chartToSVG } from './export.js';
+import { registerPluginChartTypes } from './types/index.js';
 
 export {
   CHART_LIFECYCLE_HOOKS,
@@ -113,7 +83,7 @@ export {
   ticks,
   timeIntervalTicks,
 } from './scales.js';
-export { arcPath, areaPath, linePath } from './curves.js';
+export { arcPath, areaPath, linePath, stackedAreaPath } from './curves.js';
 export {
   createFormatter,
   formatTimeTick,
@@ -823,7 +793,6 @@ function renderMultiLineChart(instance, mode) {
   );
   const baselineFor = (yInfo) =>
     yInfo.scale(Math.min(Math.max(0, yInfo.domain[0]), yInfo.domain[1]));
-  const baseline = baselineFor(yScales.left);
 
   const crosshairSeries = [];
   seriesList.forEach((series) => {
@@ -846,7 +815,6 @@ function renderMultiLineChart(instance, mode) {
       const lowerPoints = [];
       const upperPoints = [];
       unionX.forEach((xVal) => {
-        const key = String(xInfo.mapValue(xVal));
         const seg = stackInfo.segments.get(String(xVal))?.get(series.seriesIndex);
         const v = seg ? seg.value : 0;
         const base = seg ? seg.base : 0;
@@ -1708,6 +1676,11 @@ registerBuiltinChartType('donut', {
   defaults: { innerRadiusRatio: 0.62 },
 });
 registerBuiltinChartType('pie', { render: renderDonutChart, defaults: { innerRadiusRatio: 0 } });
+
+// Plugin chart types (gauge, heatmap, …) join the same registry. Explicit call
+// (not a bare side-effect import) so bundlers honoring `sideEffects: ["**/*.css"]`
+// keep the registration in the built entries.
+registerPluginChartTypes();
 
 export const BarChart = createChartFactory('bar', renderBarChart);
 export const LineChart = createChartFactory('line', (instance) =>

@@ -6,7 +6,6 @@
 // Registered via the v2-foundation chart-type registry; renders through
 // `<VdChart type="gauge" />` with the standard a11y surface.
 
-import { registerChartType } from '../registry.js';
 import { append, isFiniteNumber, setText, svgEl, toArray, toNumber } from '../util.js';
 import { arcPath, polarPoint } from '../curves.js';
 import { createSvgShell, renderEmpty } from '../chrome.js';
@@ -169,7 +168,7 @@ function renderGauge(instance) {
   });
 }
 
-registerChartType('gauge', {
+export const gaugeChartType = {
   defaults: { min: 0, max: 100 },
   render: renderGauge,
-});
+};

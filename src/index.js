@@ -50,6 +50,7 @@ export {
   linePath,
   areaPath,
   arcPath,
+  stackedAreaPath,
   resolveTheme,
   VD_CHARTS_VERSION,
 } from './core.js';

@@ -1,26 +1,14 @@
-// (split from core.js — see git history for the original single-file layout)
-// DOM chrome shared by the built-in renderers and plugin chart types: SVG
-// shell, axes, legends, annotations, data table, tooltip/click wiring, keyboard
-// navigation. DOM is only touched inside functions (Node-safe at import).
-
 import {
-  DEFAULT_HEIGHT,
   DEFAULT_MARGIN,
-  DEFAULT_WIDTH,
   POLAR_MARGIN,
-  SVG_NS,
   append,
   createAccessor,
-  dataTableContribution,
   getPlotBox,
-  hasWindow,
   isDateLike,
-  isElement,
   isFiniteNumber,
   measureTarget,
   nextId,
   normalizeMargin,
-  resolveTarget,
   setText,
   svgEl,
   toArray,
@@ -28,7 +16,7 @@ import {
   toTime,
   unique,
 } from './util.js';
-import { DEFAULT_COLORS, resolveTheme } from './theme.js';
+import { resolveTheme } from './theme.js';
 import {
   clampPositiveDomain,
   niceDomain,
@@ -38,10 +26,9 @@ import {
   scaleOrdinal,
   scalePoint,
   scaleTime,
-  ticks,
   timeIntervalTicks,
 } from './scales.js';
-import { createFormatter, formatCategory, formatNumber, formatTick } from './format.js';
+import { createFormatter, formatCategory } from './format.js';
 
 export function markIdentity(context) {
   if (context.datum?.id != null) return ['id', context.datum.id];

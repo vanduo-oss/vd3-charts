@@ -5,7 +5,6 @@
 //     data: [{ label: 'Visited', value: 1000 }, { label: 'Signed up', value: 400 }],
 //   })
 
-import { registerChartType } from '../registry.js';
 import {
   append,
   createAccessor,
@@ -113,4 +112,4 @@ function renderFunnel(instance) {
   });
 }
 
-registerChartType('funnel', { render: renderFunnel });
+export const funnelChartType = { render: renderFunnel };

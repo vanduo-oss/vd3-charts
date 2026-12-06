@@ -1,8 +1,6 @@
 // (split from core.js — see git history for the original single-file layout)
 // Number/date formatting with `locale` + global formatter override support.
 
-import { isFiniteNumber } from './util.js';
-
 export function formatNumber(value) {
   if (!Number.isFinite(value)) return '';
   return Math.abs(value) >= 1000 ? value.toLocaleString() : String(Number(value.toFixed(3)));

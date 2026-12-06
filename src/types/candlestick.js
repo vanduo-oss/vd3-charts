@@ -7,7 +7,6 @@
 //   options: open/high/low/close accessors (default field names), upColor /
 //   downColor (default palette success/error).
 
-import { registerChartType } from '../registry.js';
 import {
   append,
   createAccessor,
@@ -160,4 +159,4 @@ function renderCandlestick(instance) {
   });
 }
 
-registerChartType('candlestick', { render: renderCandlestick });
+export const candlestickChartType = { render: renderCandlestick };

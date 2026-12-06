@@ -223,7 +223,7 @@ function nearestIndex(sorted, px) {
 
 function setupCrosshair(instance, svg) {
   const data = instance.crosshairData;
-  const { plot, xInfo, series } = data;
+  const { plot, series } = data;
   const fmt = createFormatter(instance.options);
   const allPoints = series.flatMap((s) => s.points);
   const sorted = allPoints

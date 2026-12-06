@@ -1,5 +1,6 @@
 import type { DefineComponent, Ref } from 'vue';
 import type {
+  AnimationOptions,
   Annotation,
   AreaChartOptions,
   BarChartOptions,
@@ -10,13 +11,21 @@ import type {
   ChartTypeDefinition,
   ClickEvent,
   ColorOption,
+  CurveType,
   DataLabelsOption,
+  Direction,
   LegendOptions,
   LineChartOptions,
+  PaletteOption,
   PieChartOptions,
+  RightAxisOptions,
   ScatterChartOptions,
   Series,
+  StackOption,
+  TimeTicksMode,
   TooltipOption,
+  YScaleType,
+  ZoomOptions,
 } from './core';
 
 export type {
@@ -29,6 +38,15 @@ export type {
   Annotation,
   ChartMargin,
   ClickEvent,
+  RightAxisOptions,
+  ZoomOptions,
+  AnimationOptions,
+  YScaleType,
+  CurveType,
+  TimeTicksMode,
+  Direction,
+  PaletteOption,
+  StackOption,
 } from './core';
 
 /** Methods exposed by every chart component through a template ref. */
@@ -37,7 +55,29 @@ export interface VdChartExposed {
   refresh(): void;
 }
 
-export type VdChartType = 'bar' | 'line' | 'area' | 'scatter' | 'donut' | 'pie';
+/**
+ * Chart kind. The six built-ins plus every plugin type registered from
+ * `src/types/*` (gauge, heatmap, boxplot, candlestick, histogram, waterfall,
+ * funnel, radar, bubble, combo). Custom `registerChartType` kinds are typed as
+ * `string`; unknown values fall back to `'bar'` at runtime.
+ */
+export type VdChartType =
+  | 'bar'
+  | 'line'
+  | 'area'
+  | 'scatter'
+  | 'donut'
+  | 'pie'
+  | 'gauge'
+  | 'heatmap'
+  | 'boxplot'
+  | 'candlestick'
+  | 'histogram'
+  | 'waterfall'
+  | 'funnel'
+  | 'radar'
+  | 'bubble'
+  | 'combo';
 
 export type VdChartAccessor = string | ((row: Record<string, unknown>) => unknown);
 
@@ -127,6 +167,57 @@ export interface VdChartProps {
   ariaRoleDescription?: string;
   /** Override the inner SVG graphics role without consuming the root `role` attribute. */
   svgRole?: string;
+  // --- v2 capabilities (all default to 1.x behavior) ---
+  /** Vertical scale type (default `'linear'`). */
+  yScale?: YScaleType;
+  /** Scale type for the secondary right axis. */
+  yScaleRight?: YScaleType;
+  /** Secondary right y axis config; series bind with `series[].axis = 'right'`. */
+  yAxisRight?: RightAxisOptions;
+  /** Implicit single series' axis side. */
+  axis?: 'left' | 'right';
+  /** Target number of x ticks; on time axes selects calendar intervals. */
+  xTickCount?: number;
+  /** Time tick mode: `'calendar'` or `'linear'` (1.x epoch ticks). */
+  timeTicks?: TimeTicksMode;
+  /** Line/area curve smoothing (default `'linear'`). */
+  curve?: CurveType;
+  /** Bridge null y gaps (default `true` = 1.x). */
+  connectNulls?: boolean;
+  /** Stack bar/area series: `true`, `'percent'`, or a group key. */
+  stack?: StackOption;
+  /** Zoom interaction (brush/wheel/keyboard) + `instance.resetZoom()`. */
+  zoom?: ZoomOptions;
+  /** Crosshair + shared nearest-x tooltip. */
+  crosshair?: boolean;
+  /** WAAPI mark animation; `false` (default) renders instantly. */
+  animation?: boolean | AnimationOptions;
+  /** BCP-47 locale for all Intl output. */
+  locale?: string;
+  /** Layout direction. */
+  direction?: Direction;
+  /** Categorical palette: `'default'`, `'colorblind'`, or per-index colors. */
+  palette?: PaletteOption;
+  /** Legend click-toggle (alias for `legend: { toggle: true }`). */
+  legendToggle?: boolean;
+  /** Bubble radius accessor. */
+  r?: VdChartAccessor;
+  /** Histogram bins: count or thresholds. */
+  bins?: number | number[];
+  /** Gauge thresholds. */
+  thresholds?: Array<{ value: number; color?: string }>;
+  /** Candlestick OHLC accessors. */
+  open?: VdChartAccessor;
+  high?: VdChartAccessor;
+  low?: VdChartAccessor;
+  close?: VdChartAccessor;
+  /** Boxplot raw values accessor. */
+  values?: VdChartAccessor;
+  /** Heatmap sequential color scale `[low, high]`. */
+  colorScale?: [string, string];
+  /** Gauge min/max overrides. */
+  min?: number;
+  max?: number;
 }
 
 /**

@@ -5,9 +5,8 @@
 // options: colorScale: [lowColor, highColor] (defaults to grid color → first
 // palette color), colorBy accessor override (`value` default).
 
-import { registerChartType } from '../registry.js';
 import { append, isFiniteNumber, setText, svgEl, toArray, toNumber, unique } from '../util.js';
-import { scaleBand, scaleLinear } from '../scales.js';
+import { scaleBand } from '../scales.js';
 import { createSvgShell, drawAxisLine, renderEmpty } from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
 
@@ -173,4 +172,4 @@ function renderHeatmap(instance) {
   });
 }
 
-registerChartType('heatmap', { render: renderHeatmap });
+export const heatmapChartType = { render: renderHeatmap };

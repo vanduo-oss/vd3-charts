@@ -7,7 +7,6 @@
 //   })
 //   // single series: data [{ axis, value }] with y accessor (default 'value')
 
-import { registerChartType } from '../registry.js';
 import {
   append,
   createAccessor,
@@ -154,7 +153,7 @@ function renderRadar(instance) {
       `${s.name}: ${s.points.map((v, i) => `${axes[i]} ${fmt.number(v)}`).join(', ')}`,
       typeof options.onPointClick === 'function' ? options.onPointClick : null,
     );
-    points.forEach((p, i) => {
+    points.forEach((p) => {
       append(
         group,
         svgEl('circle', {
@@ -187,4 +186,4 @@ function renderRadar(instance) {
   }
 }
 
-registerChartType('radar', { render: renderRadar });
+export const radarChartType = { render: renderRadar };
