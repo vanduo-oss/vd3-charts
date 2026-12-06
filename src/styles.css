@@ -12,6 +12,7 @@
 .vd-chart-root {
   position: relative;
   min-height: 220px;
+  overflow-x: clip;
   color: var(--vd-text-primary, #1a1d20);
 }
 

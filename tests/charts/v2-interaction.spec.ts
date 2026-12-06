@@ -348,4 +348,42 @@ describe('legend toggle + paging', () => {
     // non-toggle mode keeps the plain 1.x legend structure (rect+text, no buttons)
     expect(el.querySelectorAll('g.vd-chart-legend-item').length).toBe(0);
   });
+
+  it('wraps top legend onto multiple rows instead of overflowing plot.right on narrow viewports', () => {
+    const el = target();
+    const eightSeries = Array.from({ length: 8 }, (_, i) => ({
+      name: `Series ${i + 1}`,
+      data: [{ x: 'p', y: i + 1 }],
+    }));
+    const chart = track(
+      BarChart({
+        target: el,
+        series: eightSeries,
+        x: 'x',
+        y: 'y',
+        width: 340,
+        height: 280,
+      }),
+    );
+
+    const legend = el.querySelector('g.vd-chart-legend')!;
+    const rects = Array.from(legend.querySelectorAll('rect'));
+    const texts = Array.from(legend.querySelectorAll('text'));
+    const ys = texts.map((n) => Number(n.getAttribute('y')));
+
+    expect(ys[0]).toBe(14);
+    expect(ys.some((y) => y > 14)).toBe(true);
+    expect(ys.every((y) => (y - 14) % 16 === 0)).toBe(true);
+    // Every legend swatch and text anchor stays inside [plot.left, plot.right].
+    rects.forEach((r) => {
+      const x = Number(r.getAttribute('x'));
+      expect(x).toBeGreaterThanOrEqual(chart.plot.left);
+      expect(x).toBeLessThan(chart.plot.right);
+    });
+    texts.forEach((t) => {
+      const x = Number(t.getAttribute('x'));
+      expect(x).toBeGreaterThanOrEqual(chart.plot.left);
+      expect(x).toBeLessThan(chart.plot.right);
+    });
+  });
 });

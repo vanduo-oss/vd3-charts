@@ -1169,6 +1169,15 @@ function appendLegendItem(legend, item, x, y, theme, options, instance, style = 
   }
 }
 
+function legendGroupAttrs(items, options, moreCount) {
+  const interactive =
+    (legendToggleEnabled(options) && items.some((item) => typeof item.onToggle === 'function')) ||
+    moreCount > 0;
+  return interactive
+    ? { class: 'vd-chart-legend', role: 'group', 'aria-label': 'Chart legend' }
+    : { class: 'vd-chart-legend', 'aria-hidden': 'true' };
+}
+
 /**
  * Horizontal legend along the top-right of the plot. Items: `{ label, color }`.
  * Widths are estimated (no DOM text measurement available), which is fine for
@@ -1181,16 +1190,29 @@ export function renderTopLegend(svg, items, theme, plot, options, instance) {
   if (instance) instance.lastLegendItems = items;
   const shown = page.shown;
   const widths = shown.map((item) => 14 + String(item.label).length * 6.5 + 14);
-  let total = widths.reduce((sum, w) => sum + w, 0);
-  if (page.moreCount) total += 14 + String(`+${page.moreCount} more`).length * 6.5 + 14;
-  let x = Math.max(plot.left, plot.right - total);
-  const y = 14;
-  const legend = append(svg, svgEl('g', { class: 'vd-chart-legend', 'aria-hidden': 'true' }));
+  const moreWidth = page.moreCount ? 14 + String(`+${page.moreCount} more`).length * 6.5 + 14 : 0;
+  const total = widths.reduce((sum, w) => sum + w, 0) + moreWidth;
+  const available = Math.max(0, plot.right - plot.left);
+  const wraps = total > available;
+  let x = wraps ? plot.left : plot.right - total;
+  let y = 14;
+  const legend = append(svg, svgEl('g', legendGroupAttrs(shown, opts, page.moreCount)));
   shown.forEach((item, index) => {
+    const w = widths[index];
+    if (wraps && x > plot.left && x + w > plot.right) {
+      x = plot.left;
+      y += 16;
+    }
     appendLegendItem(legend, item, x, y, theme, opts, instance);
-    x += widths[index];
+    x += w;
   });
-  if (page.moreCount) appendLegendMoreButton(legend, x, y, page.moreCount, instance, theme);
+  if (page.moreCount) {
+    if (wraps && x > plot.left && x + moreWidth > plot.right) {
+      x = plot.left;
+      y += 16;
+    }
+    appendLegendMoreButton(legend, x, y, page.moreCount, instance, theme);
+  }
 }
 
 export function renderCartesianLegend(svg, items, options, theme, plot, instance) {
@@ -1336,8 +1358,8 @@ export function drawAnnotations(svg, options, plot, xScale, yScale, theme, clipI
 }
 
 export function renderLegend(svg, rows, colorScale, theme, x, y, extras = {}) {
-  const legend = append(svg, svgEl('g', { class: 'vd-chart-legend', 'aria-hidden': 'true' }));
   const opts = extras.options || {};
+  const legend = append(svg, svgEl('g', legendGroupAttrs(rows, opts, extras.moreCount || 0)));
   rows.forEach((row, index) => {
     const itemY = y + index * 20;
     appendLegendItem(

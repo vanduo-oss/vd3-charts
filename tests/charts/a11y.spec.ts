@@ -229,6 +229,110 @@ describe('a11y — WAI-ARIA Graphics Module roles & structure', () => {
     expect(annGroup.getAttribute('role')).toBe('graphics-object');
     expect(annGroup.getAttribute('aria-roledescription')).toBe('annotations');
   });
+
+  it('non-interactive legend keeps aria-hidden="true" for top and right layouts', () => {
+    const topEl = target();
+    track(BarChart({ target: topEl, series: MULTI_SERIES, width: 640, height: 360 }));
+    const topLegend = topEl.querySelector('g.vd-chart-legend')!;
+    expect(topLegend).not.toBeNull();
+    expect(topLegend.getAttribute('aria-hidden')).toBe('true');
+    expect(topLegend.getAttribute('role')).toBeNull();
+
+    const rightEl = target();
+    track(
+      BarChart({
+        target: rightEl,
+        series: MULTI_SERIES,
+        legend: { position: 'right' },
+        width: 640,
+        height: 360,
+      }),
+    );
+    const rightLegend = rightEl.querySelector('g.vd-chart-legend')!;
+    expect(rightLegend).not.toBeNull();
+    expect(rightLegend.getAttribute('aria-hidden')).toBe('true');
+    expect(rightLegend.getAttribute('role')).toBeNull();
+
+    const pieEl = target();
+    track(PieChart({ target: pieEl, data: BAR_ROWS, label: 'cat', value: 'val', width: 640 }));
+    const pieLegend = pieEl.querySelector('g.vd-chart-legend')!;
+    expect(pieLegend).not.toBeNull();
+    expect(pieLegend.getAttribute('aria-hidden')).toBe('true');
+    expect(pieLegend.getAttribute('role')).toBeNull();
+  });
+
+  it('interactive toggle legend omits aria-hidden and uses role="group" with aria-label', () => {
+    const topEl = target();
+    track(
+      BarChart({
+        target: topEl,
+        series: MULTI_SERIES,
+        legendToggle: true,
+        width: 640,
+        height: 360,
+      }),
+    );
+    const topLegend = topEl.querySelector('g.vd-chart-legend')!;
+    expect(topLegend).not.toBeNull();
+    expect(topLegend.getAttribute('aria-hidden')).toBeNull();
+    expect(topLegend.getAttribute('role')).toBe('group');
+    expect(topLegend.getAttribute('aria-label')).toBe('Chart legend');
+    expect(topLegend.querySelectorAll('[tabindex="0"]').length).toBeGreaterThan(0);
+
+    const rightEl = target();
+    track(
+      BarChart({
+        target: rightEl,
+        series: MULTI_SERIES,
+        legend: { position: 'right', toggle: true },
+        width: 640,
+        height: 360,
+      }),
+    );
+    const rightLegend = rightEl.querySelector('g.vd-chart-legend')!;
+    expect(rightLegend).not.toBeNull();
+    expect(rightLegend.getAttribute('aria-hidden')).toBeNull();
+    expect(rightLegend.getAttribute('role')).toBe('group');
+    expect(rightLegend.getAttribute('aria-label')).toBe('Chart legend');
+    expect(rightLegend.querySelectorAll('[tabindex="0"]').length).toBeGreaterThan(0);
+  });
+
+  it('paginated legend omits aria-hidden while "+N more" is shown and restores it on a non-interactive final page', () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      name: `S${i}`,
+      data: [{ x: 'p', y: i + 1 }],
+    }));
+
+    const topEl = target();
+    track(BarChart({ target: topEl, series: many, width: 640, height: 360 }));
+    const topPage0 = topEl.querySelector('g.vd-chart-legend')!;
+    expect(topPage0.getAttribute('aria-hidden')).toBeNull();
+    expect(topPage0.getAttribute('role')).toBe('group');
+    expect(topPage0.getAttribute('aria-label')).toBe('Chart legend');
+    const moreBtn = topPage0.querySelector('g.vd-chart-legend-more')!;
+    expect(moreBtn).not.toBeNull();
+
+    // Advance to the final page (moreCount === 0, legendToggle off -> purely decorative)
+    moreBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const topPage1 = topEl.querySelector('g.vd-chart-legend')!;
+    expect(topPage1.querySelector('g.vd-chart-legend-more')).toBeNull();
+    expect(topPage1.getAttribute('aria-hidden')).toBe('true');
+
+    const rightEl = target();
+    track(
+      BarChart({
+        target: rightEl,
+        series: many,
+        legend: { position: 'right' },
+        width: 640,
+        height: 360,
+      }),
+    );
+    const rightPage0 = rightEl.querySelector('g.vd-chart-legend')!;
+    expect(rightPage0.getAttribute('aria-hidden')).toBeNull();
+    expect(rightPage0.getAttribute('role')).toBe('group');
+    expect(rightPage0.getAttribute('aria-label')).toBe('Chart legend');
+  });
 });
 
 // ===========================================================================
