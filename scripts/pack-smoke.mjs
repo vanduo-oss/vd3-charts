@@ -85,11 +85,12 @@ const tarball = path.isAbsolute(filename) ? filename : path.join(packDir, path.b
 const consumer = mkdtempSync(path.join(tmpdir(), 'vd3-charts-consumer-'));
 temporaryDirectories.push(consumer);
 
-function installConsumer(directory, packageJson) {
+function installConsumer(directory, packageJson, extraArgs = [], extraEnv = {}) {
   writeFileSync(path.join(directory, 'package.json'), JSON.stringify(packageJson, null, 2));
-  execFileSync('pnpm', ['install', '--ignore-workspace'], {
+  execFileSync('pnpm', ['install', '--ignore-workspace', ...extraArgs], {
     cwd: directory,
     stdio: 'inherit',
+    env: { ...process.env, ...extraEnv },
   });
 }
 
@@ -177,14 +178,28 @@ try {
       '\n',
     ),
   );
-  installConsumer(coreOnlyDir, {
-    name: 'vd3-charts-core-only-consumer',
-    private: true,
-    type: 'module',
-    dependencies: {
-      '@vanduo-oss/vd3-charts': `file:${tarball}`,
+  installConsumer(
+    coreOnlyDir,
+    {
+      name: 'vd3-charts-core-only-consumer',
+      private: true,
+      type: 'module',
+      dependencies: {
+        '@vanduo-oss/vd3-charts': `file:${tarball}`,
+      },
     },
-  });
+    [
+      '--config.strict-peer-dependencies=false',
+      '--config.auto-install-peers=false',
+      '--config.ignore-scripts=true',
+    ],
+    {
+      npm_config_strict_peer_dependencies: 'false',
+      npm_config_auto_install_peers: 'false',
+      pnpm_config_strict_peer_dependencies: 'false',
+      pnpm_config_auto_install_peers: 'false',
+    },
+  );
   if (existsSync(path.join(coreOnlyDir, 'node_modules', 'vue'))) {
     fail('core-only consumer unexpectedly installed vue');
   }
