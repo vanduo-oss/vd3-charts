@@ -233,11 +233,15 @@ function makeContinuous(transform, untransform, label) {
  * log10 scale. The domain must be > 0 — non-positive bounds are clamped by the
  * caller (see `clampPositiveDomain`); values ≤ 0 map to `null`.
  */
-export const scaleLog = makeContinuous(
+const scaleLogBase = makeContinuous(
   (v) => (v > 0 ? Math.log10(v) : NaN),
   (t) => Math.pow(10, t),
   'log',
 );
+
+/** log10 scale with power-of-ten (± 2×/5× minor) ticks by default. */
+export const scaleLog = (config = {}) =>
+  scaleLogBase({ ...config, ticks: config.ticks || logTicks });
 
 /** Powers-of-ten (plus 2×/5× minors when room allows) ticks for a log domain. */
 export function logTicks(min, max, count = 5) {
@@ -249,9 +253,9 @@ export function logTicks(min, max, count = 5) {
     const v = Math.pow(10, p);
     if (v >= min / 1.0000001 && v <= max * 1.0000001) powers.push(Number(v.toPrecision(12)));
   }
-  if (powers.length > count && powers.length > 1) return powers;
-  if (powers.length >= Math.max(2, count)) return powers;
-  // Sparse powers: add 2× and 5× minors between consecutive powers.
+  // Dense enough on powers alone; only a very sparse domain (≤ 2 powers)
+  // gets 1-2-5 minor ticks between decades.
+  if (powers.length > 2 || powers.length >= count) return powers;
   const minors = [];
   for (let p = lo; p < hi; p += 1) {
     for (const m of [2, 5]) {
@@ -296,11 +300,7 @@ export function scaleSymlog(config = {}) {
 export function resolveContinuousScale(name, config = {}) {
   switch (name) {
     case 'log':
-      return makeContinuous(
-        (v) => (v > 0 ? Math.log10(v) : NaN),
-        (t) => Math.pow(10, t),
-        'log',
-      )({ ...config, ticks: logTicks });
+      return scaleLog(config);
     case 'sqrt':
       return scaleSqrt(config);
     case 'symlog':
@@ -417,12 +417,16 @@ export function timeIntervalTicks(domain, count = 8) {
   const min = Number.isFinite(minRaw) ? minRaw : 0;
   const max = Number.isFinite(maxRaw) ? maxRaw : min + 1;
   const span = Math.max(0, max - min);
-  let chosen = TIME_INTERVALS[0];
-  for (let i = TIME_INTERVALS.length - 1; i >= 0; i -= 1) {
-    const interval = TIME_INTERVALS[i];
-    if (approxTickCount(min, max, interval) <= count) {
+  let chosen = TIME_INTERVALS[TIME_INTERVALS.length - 1];
+  let bestDiff = Infinity;
+  for (const interval of TIME_INTERVALS) {
+    const n = approxTickCount(min, max, interval);
+    const diff = Math.abs(n - count);
+    // Prefer the smaller interval (denser ticks) when equally close, and any
+    // fitting interval over an overflowing one.
+    if (diff < bestDiff || (diff === bestDiff && n <= count)) {
       chosen = interval;
-      break;
+      bestDiff = diff;
     }
   }
   const ticks = [];

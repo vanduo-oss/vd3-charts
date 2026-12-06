@@ -37,7 +37,7 @@ import {
   scaleTime,
   ticks,
 } from './scales.js';
-import { TAU, arcPath, areaPath, linePath, polarPoint } from './curves.js';
+import { TAU, arcPath, areaPath, linePath, polarPoint, stackedAreaPath } from './curves.js';
 import {
   createFormatter,
   formatCategory,
@@ -47,11 +47,19 @@ import {
   getNumberFormatter,
   setNumberFormatter,
 } from './format.js';
+import { setupInteractions } from './interaction.js';
+import { animationConfig, applyMarkAnimations, captureMarkRects } from './animate.js';
+import { chartToCSV, chartToPNG, chartToSVG } from './export.js';
+import './types/index.js';
+import { computeStack, stackKeyOf } from './stacking.js';
 import {
   attachClick,
   attachTooltip,
+  buildYScales,
   isCssColorString,
   renderLegend,
+  viewBounds,
+  yInfoForSeries,
   buildSeriesList,
   colorForRow,
   createSvgShell,
@@ -68,6 +76,7 @@ import {
   renderTopLegend,
   renderEmpty,
   seriesColor,
+  seriesLegendItems,
   setupKeyboardNavigation,
 } from './chrome.js';
 
@@ -114,12 +123,43 @@ export {
 
 export const VD_CHARTS_VERSION = '1.2.1';
 
+// ---------------------------------------------------------------------------
+// Built-in renderers (bar / line / area / scatter / donut / pie)
+// ---------------------------------------------------------------------------
+
+/** Implicit single series' axis: `axis: 'right'` + `yAxisRight` binds right. */
+function singleSeriesAxis(options) {
+  return options.yAxisRight && options.axis === 'right' ? 'right' : 'left';
+}
+
+/** Stash scales for zoom/crosshair wiring (called by cartesian renderers). */
+function stashInteractionScales(instance, xInfo, yScales, plot) {
+  instance.interactionScales = { xInfo, yScales, plot };
+  if (!instance.view) {
+    const xd = xInfo.scale.domain().map((v) => (v instanceof Date ? v.getTime() : Number(v)));
+    const yd = yScales.left.domain;
+    const yr = yScales.right ? yScales.right.domain : null;
+    instance.fullDomain = {
+      x0: xd[0],
+      x1: xd[1],
+      y0: Math.min(yd[0], yr ? yr[0] : yd[0]),
+      y1: Math.max(yd[1], yr ? yr[1] : yd[1]),
+    };
+  }
+}
+
+/** Right-axis config passed to drawCartesianAxes (null when unused). */
+function rightAxisConfig(yScales) {
+  return yScales.right ? { scale: yScales.right.scale, ticks: yScales.right.ticks } : null;
+}
+
 function renderBarChart(instance) {
   if (instance.options.series?.length) return renderMultiBarChart(instance);
 
   const shell = createSvgShell(instance);
   const { svg, size, theme, plot } = shell;
   const options = instance.options;
+  const fmt = createFormatter(options);
   const data = toArray(options.data);
   const xAccessor = createAccessor(options.x, 'x');
   const yAccessor = createAccessor(options.y, 'y');
@@ -143,17 +183,14 @@ function renderBarChart(instance) {
     range: [plot.left, plot.right],
     padding: options.barPadding ?? 0.18,
   });
-  const yDomain = niceDomain(
-    rows.map((row) => row.y),
-    {
-      includeZero: options.yIncludeZero !== false,
-      min: options.yMin,
-      max: options.yMax,
-      tickCount: options.yTickCount,
-    },
-  );
-  const yScale = scaleLinear({ domain: yDomain, range: [plot.bottom, plot.top] });
-  const yTicks = yScale.ticks(options.yTickCount ?? 5);
+  const axis = singleSeriesAxis(options);
+  const yScales = buildYScales(instance, plot, [{ axis, rows }], {
+    includeZero: options.yIncludeZero !== false,
+  });
+  const yInfo = yInfoForSeries(yScales, axis);
+  const yScale = yInfo.scale;
+  const yDomain = yInfo.domain;
+  const yTicks = yInfo.ticks;
   const color = getColorScale(rows, options.color, theme);
 
   drawCartesianAxes(svg, {
@@ -165,6 +202,10 @@ function renderBarChart(instance) {
     theme,
     options,
     categoricalX: true,
+    size,
+    fmt,
+    rtl: shell.rtl,
+    rightAxis: rightAxisConfig(yScales),
   });
 
   drawAnnotations(svg, options, plot, xScale, yScale, theme, instance.clipId);
@@ -198,7 +239,7 @@ function renderBarChart(instance) {
       fill,
       role: 'graphics-symbol',
       'aria-roledescription': 'bar',
-      'aria-label': `${formatCategory(row.x)}: ${formatNumber(row.y)}`,
+      'aria-label': `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
     });
     makeInteractive(rect, typeof options.onBarClick === 'function', options.tooltip !== false);
     attachTooltip(
@@ -213,10 +254,20 @@ function renderBarChart(instance) {
         label: row.x,
         index: row.index,
       },
-      `${formatCategory(row.x)}: ${formatNumber(row.y)}`,
+      `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
     );
     attachClick(rect, options.onBarClick, row.raw, row.index);
-    if (labels) drawDataLabel(svg, x + xScale.bandwidth() / 2, rectY - 4, row.y, labels, theme);
+    if (labels)
+      drawDataLabel(
+        svg,
+        x + xScale.bandwidth() / 2,
+        rectY - 4,
+        row.y,
+        labels,
+        theme,
+        'middle',
+        fmt,
+      );
     append(markGroup, rect);
   });
 
@@ -224,7 +275,7 @@ function renderBarChart(instance) {
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: [options.xAxis?.label || 'Category', options.yAxis?.label || 'Value'],
-    rows: rows.map((r) => [formatCategory(r.x), formatNumber(r.y)]),
+    rows: rows.map((r) => [formatCategory(r.x), fmt.number(r.y)]),
   });
 
   if (options.legend && color && color.scale) {
@@ -234,6 +285,7 @@ function renderBarChart(instance) {
       options,
       theme,
       plot,
+      instance,
     );
   }
 }
@@ -242,6 +294,7 @@ function renderMultiBarChart(instance) {
   const shell = createSvgShell(instance);
   const { svg, size, theme, plot } = shell;
   const options = instance.options;
+  const fmt = createFormatter(options);
   const seriesList = buildSeriesList(options);
   const allRows = seriesList.flatMap((series) => series.rows);
 
@@ -256,105 +309,220 @@ function renderMultiBarChart(instance) {
     range: [plot.left, plot.right],
     padding: options.barPadding ?? 0.18,
   });
+
+  // Stacking (bar): `stack: true | 'percent' | <group key>` replaces grouping.
+  const stack = options.stack ?? null;
+  const byAxis = { left: [], right: [] };
+  seriesList.forEach((series) => byAxis[series.axis === 'right' ? 'right' : 'left'].push(series));
+  const stackByAxis = {};
+  if (stack != null) {
+    ['left', 'right'].forEach((axis) => {
+      if (byAxis[axis].length) stackByAxis[axis] = computeStack(byAxis[axis], categories, stack);
+    });
+  }
+  const bounds = viewBounds(instance);
+  const yGroups = [];
+  if (byAxis.left.length) {
+    const st = stackByAxis.left;
+    yGroups.push({
+      axis: 'left',
+      rows: byAxis.left.flatMap((s) => s.rows),
+      domain: st
+        ? niceDomain(st.domain, {
+            includeZero: true,
+            min: bounds.yMin,
+            max: bounds.yMax,
+            tickCount: options.yTickCount,
+          })
+        : undefined,
+    });
+  }
+  if (byAxis.right.length) {
+    const st = stackByAxis.right;
+    yGroups.push({
+      axis: 'right',
+      rows: byAxis.right.flatMap((s) => s.rows),
+      domain: st ? niceDomain(st.domain, { includeZero: true }) : undefined,
+    });
+  }
+  const yScales = buildYScales(
+    instance,
+    plot,
+    yGroups.length ? yGroups : [{ axis: 'left', rows: allRows }],
+    {
+      includeZero: options.yIncludeZero !== false,
+    },
+  );
   const innerScale = scaleBand({
     domain: seriesList.map((series) => series.name),
     range: [0, xScale.bandwidth()],
     padding: 0.08,
   });
-  const yDomain = niceDomain(
-    allRows.map((row) => row.y),
-    {
-      includeZero: options.yIncludeZero !== false,
-      min: options.yMin,
-      max: options.yMax,
-      tickCount: options.yTickCount,
-    },
-  );
-  const yScale = scaleLinear({ domain: yDomain, range: [plot.bottom, plot.top] });
-  const yTicks = yScale.ticks(options.yTickCount ?? 5);
 
   drawCartesianAxes(svg, {
     plot,
     xScale,
-    yScale,
+    yScale: yScales.left.scale,
     xTicks: categories,
-    yTicks,
+    yTicks: yScales.left.ticks,
     theme,
     options,
     categoricalX: true,
+    size,
+    fmt,
+    rtl: shell.rtl,
+    rightAxis: rightAxisConfig(yScales),
   });
 
-  drawAnnotations(svg, options, plot, xScale, yScale, theme, instance.clipId);
+  drawAnnotations(svg, options, plot, xScale, yScales.left.scale, theme, instance.clipId);
   const labels = dataLabelConfig(options);
   const markGroup = append(
     svg,
     svgEl('g', {
       class: 'vd-chart-marks vd-chart-bars',
       role: 'graphics-object',
-      'aria-roledescription': 'grouped bars',
+      'aria-roledescription': stack ? 'stacked bars' : 'grouped bars',
     }),
   );
   // Clamp the bar baseline into the rendered domain (see renderBarChart) so a
   // grouped bar chart with an explicit yMin > 0 stays anchored to the axis floor.
-  const baseline = yScale(Math.min(Math.max(0, yDomain[0]), yDomain[1]));
-  seriesList.forEach((series) => {
-    const fill = seriesColor(series, theme);
-    series.rows.forEach((row) => {
-      const groupX = xScale(String(row.x));
-      const offset = innerScale(series.name);
-      const y = yScale(row.y);
-      if (![groupX, offset, y, baseline].every(isFiniteNumber)) return;
-      const rectY = Math.min(y, baseline);
-      const rectHeight = Math.max(1, Math.abs(baseline - y));
-      const rect = svgEl('rect', {
-        class: 'vd-chart-bar',
-        x: groupX + offset,
-        y: rectY,
-        width: innerScale.bandwidth(),
-        height: rectHeight,
-        rx: 3,
-        fill,
-        role: 'graphics-symbol',
-        'aria-roledescription': 'bar',
-        'aria-label': `${series.name} — ${formatCategory(row.x)}: ${formatNumber(row.y)}`,
-      });
-      makeInteractive(rect, typeof options.onBarClick === 'function', options.tooltip !== false);
-      attachTooltip(
-        instance,
-        rect,
-        options,
-        {
-          datum: row.raw,
-          x: row.x,
-          y: row.y,
-          value: row.y,
-          label: row.x,
-          index: row.index,
-          seriesIndex: series.seriesIndex,
-          seriesName: series.name,
-        },
-        `${series.name} — ${formatCategory(row.x)}: ${formatNumber(row.y)}`,
-      );
-      attachClick(rect, options.onBarClick, row.raw, row.index);
-      if (labels)
-        drawDataLabel(
-          svg,
-          groupX + offset + innerScale.bandwidth() / 2,
-          rectY - 4,
-          row.y,
-          labels,
-          theme,
-        );
-      append(markGroup, rect);
+  const baselineFor = (yInfo) =>
+    yInfo.scale(Math.min(Math.max(0, yInfo.domain[0]), yInfo.domain[1]));
+
+  if (stack != null) {
+    // Stacked: series sharing a stack-group key pile bottom-up within the band;
+    // distinct group keys sit side-by-side. Negative values stack downward.
+    const allStacked = ['left', 'right'].flatMap((axis) => (stackByAxis[axis] ? byAxis[axis] : []));
+    const groupKeys = stackByAxis.left?.groups?.length
+      ? stackByAxis.left.groups
+      : (stackByAxis.right?.groups ?? ['__all__']);
+    const groupScale = scaleBand({
+      domain: groupKeys,
+      range: [0, xScale.bandwidth()],
+      padding: 0.08,
     });
-  });
+    const bw = groupScale.bandwidth();
+    categories.forEach((cat) => {
+      allStacked.forEach((series) => {
+        const axis = series.axis === 'right' ? 'right' : 'left';
+        const st = stackByAxis[axis];
+        const seg = st?.segments.get(cat)?.get(series.seriesIndex);
+        if (!seg) return;
+        const yInfo = yInfoForSeries(yScales, axis);
+        const yScale = yInfo.scale;
+        const groupX =
+          xScale(cat) + (groupScale(stackKeyOf(stack, series, series.seriesIndex)) ?? 0);
+        const y0 = yScale(seg.base);
+        const y1 = yScale(seg.base + seg.value);
+        if (![groupX, y0, y1].every(isFiniteNumber)) return;
+        const rectY = Math.min(y0, y1);
+        const rectHeight = Math.max(1, Math.abs(y1 - y0));
+        const fill = seriesColor(series, theme);
+        const rect = svgEl('rect', {
+          class: 'vd-chart-bar vd-chart-bar-stacked',
+          x: groupX,
+          y: rectY,
+          width: bw,
+          height: rectHeight,
+          rx: 3,
+          fill,
+          role: 'graphics-symbol',
+          'aria-roledescription': 'bar',
+          'aria-label': `${series.name} — ${formatCategory(cat)}: ${fmt.number(seg.value)}`,
+        });
+        makeInteractive(rect, typeof options.onBarClick === 'function', options.tooltip !== false);
+        attachTooltip(
+          instance,
+          rect,
+          options,
+          {
+            datum: series.rows.find((r) => String(r.x) === cat)?.raw,
+            x: cat,
+            y: seg.value,
+            value: seg.value,
+            label: cat,
+            index: series.rows.find((r) => String(r.x) === cat)?.index,
+            seriesIndex: series.seriesIndex,
+            seriesName: series.name,
+          },
+          `${series.name} — ${formatCategory(cat)}: ${fmt.number(seg.value)}`,
+        );
+        attachClick(
+          rect,
+          options.onBarClick,
+          series.rows.find((r) => String(r.x) === cat)?.raw,
+          series.rows.find((r) => String(r.x) === cat)?.index,
+        );
+        if (labels)
+          drawDataLabel(svg, groupX + bw / 2, rectY - 4, seg.value, labels, theme, 'middle', fmt);
+        append(markGroup, rect);
+      });
+    });
+  } else {
+    seriesList.forEach((series) => {
+      const fill = seriesColor(series, theme);
+      const yInfo = yInfoForSeries(yScales, series.axis);
+      const yScale = yInfo.scale;
+      const baseline = baselineFor(yInfo);
+      series.rows.forEach((row) => {
+        const groupX = xScale(String(row.x));
+        const offset = innerScale(series.name);
+        const y = yScale(row.y);
+        if (![groupX, offset, y, baseline].every(isFiniteNumber)) return;
+        const rectY = Math.min(y, baseline);
+        const rectHeight = Math.max(1, Math.abs(baseline - y));
+        const rect = svgEl('rect', {
+          class: 'vd-chart-bar',
+          x: groupX + offset,
+          y: rectY,
+          width: innerScale.bandwidth(),
+          height: rectHeight,
+          rx: 3,
+          fill,
+          role: 'graphics-symbol',
+          'aria-roledescription': 'bar',
+          'aria-label': `${series.name} — ${formatCategory(row.x)}: ${fmt.number(row.y)}`,
+        });
+        makeInteractive(rect, typeof options.onBarClick === 'function', options.tooltip !== false);
+        attachTooltip(
+          instance,
+          rect,
+          options,
+          {
+            datum: row.raw,
+            x: row.x,
+            y: row.y,
+            value: row.y,
+            label: row.x,
+            index: row.index,
+            seriesIndex: series.seriesIndex,
+            seriesName: series.name,
+          },
+          `${series.name} — ${formatCategory(row.x)}: ${fmt.number(row.y)}`,
+        );
+        attachClick(rect, options.onBarClick, row.raw, row.index);
+        if (labels)
+          drawDataLabel(
+            svg,
+            groupX + offset + innerScale.bandwidth() / 2,
+            rectY - 4,
+            row.y,
+            labels,
+            theme,
+            'middle',
+            fmt,
+          );
+        append(markGroup, rect);
+      });
+    });
+  }
 
   setupKeyboardNavigation(svg, markGroup);
   const tableRows = categories.map((cat) => {
     const rowCells = [cat];
     seriesList.forEach((s) => {
       const match = s.rows.find((r) => String(r.x) === cat);
-      rowCells.push(match && isFiniteNumber(match.y) ? formatNumber(match.y) : '');
+      rowCells.push(match && isFiniteNumber(match.y) ? fmt.number(match.y) : '');
     });
     return rowCells;
   });
@@ -365,13 +533,7 @@ function renderMultiBarChart(instance) {
   });
 
   if (options.legend !== false) {
-    renderCartesianLegend(
-      svg,
-      seriesList.map((series) => ({ label: series.name, color: seriesColor(series, theme) })),
-      options,
-      theme,
-      plot,
-    );
+    renderCartesianLegend(svg, seriesLegendItems(instance, theme), options, theme, plot, instance);
   }
 }
 
@@ -381,6 +543,9 @@ function renderLineLikeChart(instance, mode) {
   const shell = createSvgShell(instance);
   const { svg, size, theme, plot } = shell;
   const options = instance.options;
+  const fmt = createFormatter(options);
+  const keepGaps = options.connectNulls === false;
+  const curve = typeof options.curve === 'string' ? options.curve : 'linear';
   const data = toArray(options.data);
   const xAccessor = createAccessor(options.x, 'x');
   const yAccessor = createAccessor(options.y, 'y');
@@ -391,25 +556,22 @@ function renderLineLikeChart(instance, mode) {
       x: xAccessor(datum),
       y: toNumber(yAccessor(datum)),
     }))
-    .filter((row) => row.x != null && isFiniteNumber(row.y));
+    .filter((row) => row.x != null && (keepGaps || isFiniteNumber(row.y)));
 
   if (!rows.length) {
     renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
 
-  const xInfo = inferXScale(rows, plot, options);
-  const yDomain = niceDomain(
-    rows.map((row) => row.y),
-    {
-      includeZero: mode === 'area' || options.yIncludeZero === true,
-      min: options.yMin,
-      max: options.yMax,
-      tickCount: options.yTickCount,
-    },
-  );
-  const yScale = scaleLinear({ domain: yDomain, range: [plot.bottom, plot.top] });
-  const yTicks = yScale.ticks(options.yTickCount ?? 5);
+  const xInfo = inferXScale(rows, plot, options, viewBounds(instance));
+  const axis = singleSeriesAxis(options);
+  const yScales = buildYScales(instance, plot, [{ axis, rows }], {
+    includeZero: mode === 'area' || options.yIncludeZero === true,
+  });
+  const yInfo = yInfoForSeries(yScales, axis);
+  const yScale = yInfo.scale;
+  const yDomain = yInfo.domain;
+  const yTicks = yInfo.ticks;
   const fallbackStroke =
     typeof options.color === 'string' && isCssColorString(options.color, rows)
       ? options.color.trim()
@@ -423,9 +585,9 @@ function renderLineLikeChart(instance, mode) {
       xValue: row.x,
       yValue: row.y,
       x: mapX(xInfo, row.x),
-      y: yScale(row.y),
+      y: isFiniteNumber(row.y) ? yScale(row.y) : null,
     }))
-    .filter((point) => isFiniteNumber(point.x) && isFiniteNumber(point.y));
+    .filter((point) => isFiniteNumber(point.x) && (keepGaps || isFiniteNumber(point.y)));
 
   drawCartesianAxes(svg, {
     plot,
@@ -436,6 +598,11 @@ function renderLineLikeChart(instance, mode) {
     theme,
     options,
     categoricalX: xInfo.type === 'point' || xInfo.type === 'band',
+    size,
+    fmt,
+    rtl: shell.rtl,
+    xTickInterval: xInfo.tickInterval,
+    rightAxis: rightAxisConfig(yScales),
   });
 
   drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme, instance.clipId);
@@ -456,7 +623,7 @@ function renderLineLikeChart(instance, mode) {
       markGroup,
       svgEl('path', {
         class: 'vd-chart-area-path',
-        d: areaPath(points, baseline),
+        d: areaPath(points, baseline, curve, options.connectNulls !== false),
         fill: typeof options.fill === 'string' ? options.fill : color,
         opacity: options.fillOpacity ?? 0.18,
         stroke: 'none',
@@ -468,7 +635,7 @@ function renderLineLikeChart(instance, mode) {
     markGroup,
     svgEl('path', {
       class: 'vd-chart-line-path',
-      d: linePath(points),
+      d: linePath(points, curve, options.connectNulls !== false),
       fill: 'none',
       stroke: color,
       'stroke-width': options.strokeWidth || 2,
@@ -486,6 +653,7 @@ function renderLineLikeChart(instance, mode) {
 
   if (options.points !== false) {
     points.forEach((point) => {
+      if (!isFiniteNumber(point.y)) return;
       const pointStroke = pointColorScale ? colorForRow(pointColorScale, point, theme) : color;
       const circle = svgEl('circle', {
         class: 'vd-chart-point',
@@ -497,7 +665,7 @@ function renderLineLikeChart(instance, mode) {
         'stroke-width': 2,
         role: 'graphics-symbol',
         'aria-roledescription': 'data point',
-        'aria-label': `${formatCategory(point.xValue)}: ${formatNumber(point.yValue)}`,
+        'aria-label': `${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
       });
       makeInteractive(
         circle,
@@ -515,7 +683,7 @@ function renderLineLikeChart(instance, mode) {
           value: point.yValue,
           index: point.index,
         },
-        `${formatCategory(point.xValue)}: ${formatNumber(point.yValue)}`,
+        `${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
       );
       attachClick(circle, options.onPointClick, point.raw, point.index);
       append(markGroup, circle);
@@ -523,23 +691,46 @@ function renderLineLikeChart(instance, mode) {
   }
 
   if (labels) {
-    points.forEach((point) =>
-      drawDataLabel(svg, point.x, point.y - 8, point.yValue, labels, theme),
-    );
+    points.forEach((point) => {
+      if (isFiniteNumber(point.y)) {
+        drawDataLabel(svg, point.x, point.y - 8, point.yValue, labels, theme, 'middle', fmt);
+      }
+    });
   }
 
   setupKeyboardNavigation(svg, markGroup);
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: [options.xAxis?.label || 'X', options.yAxis?.label || 'Y'],
-    rows: points.map((p) => [formatCategory(p.xValue), formatNumber(p.yValue)]),
+    rows: points
+      .filter((p) => isFiniteNumber(p.y))
+      .map((p) => [formatCategory(p.xValue), fmt.number(p.yValue)]),
   });
+
+  stashInteractionScales(instance, xInfo, yScales, plot);
+  if (options.crosshair) {
+    instance.crosshairData = {
+      plot,
+      xInfo,
+      series: [
+        {
+          name: options.name || 'Series 1',
+          color,
+          points: points.filter((p) => isFiniteNumber(p.y)),
+        },
+      ],
+    };
+  }
 }
 
 function renderMultiLineChart(instance, mode) {
   const shell = createSvgShell(instance);
   const { svg, size, theme, plot } = shell;
   const options = instance.options;
+  const fmt = createFormatter(options);
+  const keepGaps = options.connectNulls === false;
+  const curve = typeof options.curve === 'string' ? options.curve : 'linear';
+  const stack = mode === 'area' && options.stack != null ? options.stack : null;
   const seriesList = buildSeriesList(options);
   const allRows = seriesList.flatMap((series) => series.rows);
 
@@ -548,31 +739,78 @@ function renderMultiLineChart(instance, mode) {
     return;
   }
 
-  const xInfo = inferXScale(allRows, plot, options);
-  const yDomain = niceDomain(
-    allRows.map((row) => row.y),
-    {
-      includeZero: mode === 'area' || options.yIncludeZero === true,
-      min: options.yMin,
-      max: options.yMax,
-      tickCount: options.yTickCount,
-    },
+  const xInfo = inferXScale(allRows, plot, options, viewBounds(instance));
+
+  // Stacked areas share cumulative baselines across series (per x).
+  let stackInfo = null;
+  const unionX = [];
+  if (stack) {
+    const seen = new Map();
+    allRows.forEach((row) => {
+      const key = String(xInfo.mapValue(row.x));
+      if (!seen.has(key)) {
+        seen.set(key, row.x);
+        unionX.push(row.x);
+      }
+    });
+    // numeric/time order for the union
+    unionX.sort((a, b) => {
+      const na = xInfo.mapValue(a);
+      const nb = xInfo.mapValue(b);
+      return Number(na) - Number(nb);
+    });
+    stackInfo = computeStack(
+      seriesList,
+      unionX.map((x) => String(x)),
+      stack,
+    );
+  }
+
+  const byAxis = { left: [], right: [] };
+  seriesList.forEach((series) => byAxis[series.axis === 'right' ? 'right' : 'left'].push(series));
+  const bounds = viewBounds(instance);
+  const yGroups = [];
+  if (byAxis.left.length) {
+    yGroups.push({
+      axis: 'left',
+      rows: byAxis.left.flatMap((s) => s.rows),
+      domain: stack
+        ? niceDomain(stackInfo.domain, {
+            includeZero: true,
+            min: bounds.yMin,
+            max: bounds.yMax,
+            tickCount: options.yTickCount,
+          })
+        : undefined,
+    });
+  }
+  if (byAxis.right.length) {
+    yGroups.push({ axis: 'right', rows: byAxis.right.flatMap((s) => s.rows) });
+  }
+  const yScales = buildYScales(
+    instance,
+    plot,
+    yGroups.length ? yGroups : [{ axis: 'left', rows: allRows }],
+    { includeZero: mode === 'area' || options.yIncludeZero === true },
   );
-  const yScale = scaleLinear({ domain: yDomain, range: [plot.bottom, plot.top] });
-  const yTicks = yScale.ticks(options.yTickCount ?? 5);
 
   drawCartesianAxes(svg, {
     plot,
     xScale: xInfo.scale,
-    yScale,
+    yScale: yScales.left.scale,
     xTicks: xInfo.ticks,
-    yTicks,
+    yTicks: yScales.left.ticks,
     theme,
     options,
     categoricalX: xInfo.type === 'point' || xInfo.type === 'band',
+    size,
+    fmt,
+    rtl: shell.rtl,
+    xTickInterval: xInfo.tickInterval,
+    rightAxis: rightAxisConfig(yScales),
   });
 
-  drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme, instance.clipId);
+  drawAnnotations(svg, options, plot, xInfo.scale, yScales.left.scale, theme, instance.clipId);
   const labels = dataLabelConfig(options);
   const markGroup = append(
     svg,
@@ -583,10 +821,15 @@ function renderMultiLineChart(instance, mode) {
       'clip-path': instance.clipId ? `url(#${instance.clipId})` : null,
     }),
   );
-  const baseline = yScale(Math.min(Math.max(0, yDomain[0]), yDomain[1]));
+  const baselineFor = (yInfo) =>
+    yInfo.scale(Math.min(Math.max(0, yInfo.domain[0]), yInfo.domain[1]));
+  const baseline = baselineFor(yScales.left);
 
+  const crosshairSeries = [];
   seriesList.forEach((series) => {
     const stroke = seriesColor(series, theme);
+    const yInfo = yInfoForSeries(yScales, series.axis);
+    const yScale = yInfo.scale;
     const points = series.rows
       .map((row) => ({
         raw: row.raw,
@@ -594,16 +837,81 @@ function renderMultiLineChart(instance, mode) {
         xValue: row.x,
         yValue: row.y,
         x: mapX(xInfo, row.x),
-        y: yScale(row.y),
+        y: isFiniteNumber(row.y) ? yScale(row.y) : null,
       }))
-      .filter((point) => isFiniteNumber(point.x) && isFiniteNumber(point.y));
+      .filter((point) => isFiniteNumber(point.x) && (keepGaps || isFiniteNumber(point.y)));
+
+    if (stack) {
+      // Stacked area: cumulative baseline per x across series.
+      const lowerPoints = [];
+      const upperPoints = [];
+      unionX.forEach((xVal) => {
+        const key = String(xInfo.mapValue(xVal));
+        const seg = stackInfo.segments.get(String(xVal))?.get(series.seriesIndex);
+        const v = seg ? seg.value : 0;
+        const base = seg ? seg.base : 0;
+        const px = mapX(xInfo, xVal);
+        lowerPoints.push({ x: px, y: yScale(base) });
+        upperPoints.push({ x: px, y: yScale(base + v) });
+      });
+      if (mode === 'area' && options.fill !== false) {
+        append(
+          markGroup,
+          svgEl('path', {
+            class: 'vd-chart-area-path vd-chart-area-stacked',
+            d: stackedAreaPath(upperPoints, lowerPoints, curve),
+            fill: typeof options.fill === 'string' ? options.fill : series.color || stroke,
+            opacity: options.fillOpacity ?? 0.18,
+            stroke: 'none',
+          }),
+        );
+      }
+      append(
+        markGroup,
+        svgEl('path', {
+          class: 'vd-chart-line-path',
+          d: linePath(upperPoints, curve, false),
+          fill: 'none',
+          stroke,
+          'stroke-width': options.strokeWidth || 2,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        }),
+      );
+      if (options.points !== false) {
+        upperPoints.forEach((point, i) => {
+          if (!isFiniteNumber(point.y)) return;
+          const circle = svgEl('circle', {
+            class: 'vd-chart-point',
+            cx: point.x,
+            cy: point.y,
+            r: options.pointRadius || 3.5,
+            fill: options.pointFill || theme.backgroundColor,
+            stroke,
+            'stroke-width': 2,
+            role: 'graphics-symbol',
+            'aria-roledescription': 'data point',
+            'aria-label': `${series.name} ${formatCategory(unionX[i])}: ${fmt.number(stackInfo.segments.get(String(unionX[i]))?.get(series.seriesIndex)?.value ?? 0)}`,
+          });
+          makeInteractive(
+            circle,
+            typeof options.onPointClick === 'function',
+            options.tooltip !== false,
+          );
+          append(markGroup, circle);
+        });
+      }
+      crosshairSeries.push({ name: series.name, color: stroke, points: upperPoints });
+      return;
+    }
 
     if (mode === 'area' && options.fill !== false) {
+      const base = baselineFor(yInfo);
       append(
         markGroup,
         svgEl('path', {
           class: 'vd-chart-area-path',
-          d: areaPath(points, baseline),
+          d: areaPath(points, base, curve, options.connectNulls !== false),
           fill: typeof options.fill === 'string' ? options.fill : series.color || stroke,
           opacity: options.fillOpacity ?? 0.18,
           stroke: 'none',
@@ -615,7 +923,7 @@ function renderMultiLineChart(instance, mode) {
       markGroup,
       svgEl('path', {
         class: 'vd-chart-line-path',
-        d: linePath(points),
+        d: linePath(points, curve, options.connectNulls !== false),
         fill: 'none',
         stroke,
         'stroke-width': options.strokeWidth || 2,
@@ -626,6 +934,7 @@ function renderMultiLineChart(instance, mode) {
 
     if (options.points !== false) {
       points.forEach((point) => {
+        if (!isFiniteNumber(point.y)) return;
         const circle = svgEl('circle', {
           class: 'vd-chart-point',
           cx: point.x,
@@ -636,7 +945,7 @@ function renderMultiLineChart(instance, mode) {
           'stroke-width': 2,
           role: 'graphics-symbol',
           'aria-roledescription': 'data point',
-          'aria-label': `${series.name} ${formatCategory(point.xValue)}: ${formatNumber(point.yValue)}`,
+          'aria-label': `${series.name} ${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
         });
         makeInteractive(
           circle,
@@ -656,7 +965,7 @@ function renderMultiLineChart(instance, mode) {
             seriesIndex: series.seriesIndex,
             seriesName: series.name,
           },
-          `${series.name} — ${formatCategory(point.xValue)}: ${formatNumber(point.yValue)}`,
+          `${series.name} — ${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
         );
         attachClick(circle, options.onPointClick, point.raw, point.index);
         append(markGroup, circle);
@@ -664,10 +973,18 @@ function renderMultiLineChart(instance, mode) {
     }
 
     if (labels) {
-      points.forEach((point) =>
-        drawDataLabel(svg, point.x, point.y - 8, point.yValue, labels, theme),
-      );
+      points.forEach((point) => {
+        if (isFiniteNumber(point.y)) {
+          drawDataLabel(svg, point.x, point.y - 8, point.yValue, labels, theme, 'middle', fmt);
+        }
+      });
     }
+
+    crosshairSeries.push({
+      name: series.name,
+      color: stroke,
+      points: points.filter((p) => isFiniteNumber(p.y)),
+    });
   });
 
   setupKeyboardNavigation(svg, markGroup);
@@ -688,7 +1005,7 @@ function renderMultiLineChart(instance, mode) {
     const rowCells = [formatCategory(xVal)];
     seriesValues.forEach((byX) => {
       const y = byX.get(key);
-      rowCells.push(isFiniteNumber(y) ? formatNumber(y) : '');
+      rowCells.push(isFiniteNumber(y) ? fmt.number(y) : '');
     });
     return rowCells;
   });
@@ -699,13 +1016,12 @@ function renderMultiLineChart(instance, mode) {
   });
 
   if (options.legend !== false) {
-    renderCartesianLegend(
-      svg,
-      seriesList.map((series) => ({ label: series.name, color: seriesColor(series, theme) })),
-      options,
-      theme,
-      plot,
-    );
+    renderCartesianLegend(svg, seriesLegendItems(instance, theme), options, theme, plot, instance);
+  }
+
+  stashInteractionScales(instance, xInfo, yScales, plot);
+  if (options.crosshair) {
+    instance.crosshairData = { plot, xInfo, series: crosshairSeries };
   }
 }
 
@@ -713,6 +1029,7 @@ function renderScatterChart(instance) {
   const shell = createSvgShell(instance);
   const { svg, size, theme, plot } = shell;
   const options = instance.options;
+  const fmt = createFormatter(options);
   const data = toArray(options.data);
   const xAccessor = createAccessor(options.x, 'x');
   const yAccessor = createAccessor(options.y, 'y');
@@ -730,18 +1047,14 @@ function renderScatterChart(instance) {
     return;
   }
 
-  const xInfo = inferXScale(rows, plot, options);
-  const yDomain = niceDomain(
-    rows.map((row) => row.y),
-    {
-      includeZero: options.yIncludeZero === true,
-      min: options.yMin,
-      max: options.yMax,
-      tickCount: options.yTickCount,
-    },
-  );
-  const yScale = scaleLinear({ domain: yDomain, range: [plot.bottom, plot.top] });
-  const yTicks = yScale.ticks(options.yTickCount ?? 5);
+  const xInfo = inferXScale(rows, plot, options, viewBounds(instance));
+  const axis = singleSeriesAxis(options);
+  const yScales = buildYScales(instance, plot, [{ axis, rows }], {
+    includeZero: options.yIncludeZero === true,
+  });
+  const yInfo = yInfoForSeries(yScales, axis);
+  const yScale = yInfo.scale;
+  const yTicks = yInfo.ticks;
   const color = getColorScale(rows, options.color, theme);
 
   drawCartesianAxes(svg, {
@@ -753,6 +1066,11 @@ function renderScatterChart(instance) {
     theme,
     options,
     categoricalX: xInfo.type === 'point' || xInfo.type === 'band',
+    size,
+    fmt,
+    rtl: shell.rtl,
+    xTickInterval: xInfo.tickInterval,
+    rightAxis: rightAxisConfig(yScales),
   });
 
   drawAnnotations(svg, options, plot, xInfo.scale, yScale, theme, instance.clipId);
@@ -765,6 +1083,7 @@ function renderScatterChart(instance) {
       'aria-roledescription': 'data points',
     }),
   );
+  const points = [];
   rows.forEach((row) => {
     const cx = mapX(xInfo, row.x);
     const cy = yScale(row.y);
@@ -779,7 +1098,7 @@ function renderScatterChart(instance) {
       opacity: options.pointOpacity ?? 0.88,
       role: 'graphics-symbol',
       'aria-roledescription': 'data point',
-      'aria-label': `${formatCategory(row.x)}: ${formatNumber(row.y)}`,
+      'aria-label': `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
     });
     makeInteractive(circle, typeof options.onPointClick === 'function', options.tooltip !== false);
     attachTooltip(
@@ -793,18 +1112,19 @@ function renderScatterChart(instance) {
         value: row.y,
         index: row.index,
       },
-      `${formatCategory(row.x)}: ${formatNumber(row.y)}`,
+      `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
     );
     attachClick(circle, options.onPointClick, row.raw, row.index);
-    if (labels) drawDataLabel(svg, cx, cy - 8, row.y, labels, theme);
+    if (labels) drawDataLabel(svg, cx, cy - 8, row.y, labels, theme, 'middle', fmt);
     append(markGroup, circle);
+    points.push({ raw: row.raw, index: row.index, xValue: row.x, yValue: row.y, x: cx, y: cy });
   });
 
   setupKeyboardNavigation(svg, markGroup);
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: [options.xAxis?.label || 'X', options.yAxis?.label || 'Y'],
-    rows: rows.map((r) => [formatCategory(r.x), formatNumber(r.y)]),
+    rows: rows.map((r) => [formatCategory(r.x), fmt.number(r.y)]),
   });
 
   if (options.legend && color && color.scale) {
@@ -814,7 +1134,17 @@ function renderScatterChart(instance) {
       options,
       theme,
       plot,
+      instance,
     );
+  }
+
+  stashInteractionScales(instance, xInfo, yScales, plot);
+  if (options.crosshair) {
+    instance.crosshairData = {
+      plot,
+      xInfo,
+      series: [{ name: options.name || 'Series 1', color: theme.colors[0], points }],
+    };
   }
 }
 
@@ -823,6 +1153,7 @@ function renderDonutChart(instance) {
   const shell = createSvgShell(instance);
   const { svg, size, theme, plot } = shell;
   const options = instance.options;
+  const fmt = createFormatter(options);
   const data = toArray(options.data);
   const labelAccessor = createAccessor(options.label, 'label');
   const valueAccessor = createAccessor(options.value, 'value');
@@ -888,7 +1219,7 @@ function renderDonutChart(instance) {
       'stroke-width': 2,
       role: 'graphics-symbol',
       'aria-roledescription': 'slice',
-      'aria-label': `${formatCategory(row.label)}: ${formatNumber(row.value)}`,
+      'aria-label': `${formatCategory(row.label)}: ${fmt.number(row.value)}`,
     });
     makeInteractive(path, typeof options.onSliceClick === 'function', options.tooltip !== false);
     attachTooltip(
@@ -902,7 +1233,7 @@ function renderDonutChart(instance) {
         y: row.value,
         index: row.index,
       },
-      `${formatCategory(row.label)}: ${formatNumber(row.value)}`,
+      `${formatCategory(row.label)}: ${fmt.number(row.value)}`,
     );
     attachClick(path, options.onSliceClick, row.raw, row.index);
     if (labels) {
@@ -919,7 +1250,7 @@ function renderDonutChart(instance) {
     headers: ['Category', 'Value', 'Percentage'],
     rows: rows.map((r) => [
       formatCategory(r.label),
-      formatNumber(r.value),
+      fmt.number(r.value),
       total > 0 ? `${Math.round((r.value / total) * 100)}%` : '0%',
     ]),
   });
@@ -938,7 +1269,7 @@ function renderDonutChart(instance) {
         }),
         typeof options.centerLabel === 'string' && options.centerLabel
           ? options.centerLabel
-          : formatNumber(total),
+          : fmt.number(total),
       ),
     );
     append(
@@ -962,6 +1293,8 @@ function renderDonutChart(instance) {
       rows.map((row) => ({ label: row.label, color: resolveSliceColor(row) })),
       theme,
       plot,
+      options,
+      instance,
     );
   } else if (legendSpace) {
     renderLegend(
@@ -971,6 +1304,7 @@ function renderDonutChart(instance) {
       theme,
       plot.right - legendSpace + 8,
       plot.top + 28,
+      { options, instance },
     );
   }
 }
@@ -1006,6 +1340,14 @@ class ChartInstance {
     this.touchTooltipMark = null;
     this.onOutsidePointerDown = null;
     this.tooltipEl = null;
+    // v2 capabilities state
+    this.view = null; // zoom view domain { xMin?, xMax?, yMin?, yMax? } | null
+    this.legendPage = 0; // legend overflow paging cursor
+    this.lastLegendItems = null;
+    this.lastTable = null; // stashed for toCSV()
+    this.interactionScales = null; // { xInfo, yScales, plot } for zoom/crosshair
+    this.crosshairData = null; // { plot, xInfo, series: [{ name, color, points }] }
+    this.fullDomain = null; // unzoomed domain captured while view == null
     this.render();
     this.setupResizeObserver();
     this.setupThemeObserver();
@@ -1077,6 +1419,10 @@ class ChartInstance {
     Object.entries(this.defaults).forEach(([key, value]) => {
       if (this.options[key] === undefined) this.options[key] = value;
     });
+    this.interactionScales = null;
+    this.crosshairData = null;
+    const animConfig = animationConfig(this);
+    const beforeRects = animConfig ? captureMarkRects(this) : null;
     const marks = Array.from(this.target.querySelectorAll('[data-vd-mark-key][tabindex]'));
     const focused = document.activeElement;
     const focusIndex = marks.indexOf(focused);
@@ -1109,6 +1455,8 @@ class ChartInstance {
       }
     }
     this.emit('afterRender');
+    setupInteractions(this);
+    if (beforeRects) applyMarkAnimations(this, beforeRects);
     return this;
   }
 
@@ -1126,6 +1474,34 @@ class ChartInstance {
 
   resize() {
     return this.render();
+  }
+
+  /**
+   * Clear the zoom view (set by `zoom.brush` / wheel / keyboard zoom) and
+   * re-render with the full domain. No-op when nothing is zoomed.
+   */
+  resetZoom() {
+    if (this.destroyed) return this;
+    this.view = null;
+    return this.render();
+  }
+
+  /** Standalone SVG string of the chart with the resolved theme inlined. */
+  toSVG() {
+    return chartToSVG(this);
+  }
+
+  /** The visible data table serialized as CSV (locale-formatted cells). */
+  toCSV() {
+    return chartToCSV(this);
+  }
+
+  /**
+   * Rasterize the chart to a PNG data URL (`{ scale = 2, background }`).
+   * Resolves asynchronously; requires a browser environment.
+   */
+  toPNG(options = {}) {
+    return chartToPNG(this, options);
   }
 
   setupResizeObserver() {
@@ -1246,7 +1622,11 @@ class ChartInstance {
 
   showTooltip(content, event) {
     const tooltip = this.ensureTooltip();
-    tooltip.textContent = String(content);
+    if (content != null && typeof content === 'object' && typeof content.nodeType === 'number') {
+      tooltip.replaceChildren(content);
+    } else {
+      tooltip.textContent = String(content);
+    }
     const rect = this.target.getBoundingClientRect();
     let x = rect.width / 2;
     let y = rect.height / 2;

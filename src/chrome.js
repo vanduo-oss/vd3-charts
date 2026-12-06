@@ -30,13 +30,16 @@ import {
 } from './util.js';
 import { DEFAULT_COLORS, resolveTheme } from './theme.js';
 import {
+  clampPositiveDomain,
   niceDomain,
+  resolveContinuousScale,
   scaleBand,
   scaleLinear,
   scaleOrdinal,
   scalePoint,
   scaleTime,
   ticks,
+  timeIntervalTicks,
 } from './scales.js';
 import { createFormatter, formatCategory, formatNumber, formatTick } from './format.js';
 
@@ -172,6 +175,8 @@ export function setupKeyboardNavigation(svg, markGroup) {
 
 export function renderDataTable(instance, tableData) {
   const { target, options } = instance;
+  // Stash for `instance.toCSV()` even when the table is not rendered.
+  instance.lastTable = tableData;
   if (options.dataTable === false) return;
   if (!tableData || !tableData.rows || (!tableData.rows.length && !tableData.allowEmpty)) return;
 
@@ -231,17 +236,44 @@ export const RIGHT_LEGEND_WIDTH = 128;
 /** Below this plot width a right legend is moved to the top instead of squeezing the marks. */
 export const RIGHT_LEGEND_MIN_WIDTH = 520;
 
+/** Extra right gutter reserved when a secondary (right) y axis is active. */
+export const RIGHT_AXIS_GUTTER = 48;
+
+/**
+ * True when a secondary right y axis is requested: `yAxisRight` option set AND
+ * at least one series (or the implicit single series via `axis: 'right'`) binds
+ * to it via `series[].axis === 'right'`.
+ */
+export function wantsRightAxis(options) {
+  if (!options || options.polar || !options.yAxisRight) return false;
+  if (options.axis === 'right') return true;
+  return Array.isArray(options.series) && options.series.some((s) => s && s.axis === 'right');
+}
+
 export function createSvgShell(instance) {
   const { target, options } = instance;
   const size = measureTarget(target, options);
-  const theme = resolveTheme(target, options.theme);
-  const margin = normalizeMargin(options.margin, options.polar ? POLAR_MARGIN : DEFAULT_MARGIN);
+  const theme = resolveTheme(target, options.theme, options.palette);
+  const rtl = options.direction === 'rtl';
+  let margin = normalizeMargin(options.margin, options.polar ? POLAR_MARGIN : DEFAULT_MARGIN);
+  if (rtl && !options.polar) {
+    // Mirror horizontal margins for RTL: the y axis moves to the right.
+    margin = { ...margin, left: margin.right, right: margin.left };
+  }
+  const rightAxis = !options.polar && wantsRightAxis(options);
+  const extraRight = rightAxis ? RIGHT_AXIS_GUTTER : 0;
   const reserveRight =
     !options.polar && usesRightLegend(options) && size.width >= RIGHT_LEGEND_MIN_WIDTH;
+  const effectiveMargin = extraRight ? { ...margin, right: margin.right + extraRight } : margin;
   const plot = reserveRight
-    ? getPlotBox(size.width, size.height, { ...margin, right: margin.right + RIGHT_LEGEND_WIDTH })
-    : getPlotBox(size.width, size.height, margin);
+    ? getPlotBox(size.width, size.height, {
+        ...effectiveMargin,
+        right: effectiveMargin.right + RIGHT_LEGEND_WIDTH,
+      })
+    : getPlotBox(size.width, size.height, effectiveMargin);
   plot.legendGutter = reserveRight ? RIGHT_LEGEND_WIDTH : 0;
+  plot.rtl = rtl;
+  plot.rightAxis = rightAxis;
 
   target.innerHTML = '';
   target.classList.add('vd-chart-root', `vd-chart-${instance.kind}`);
@@ -251,7 +283,7 @@ export function createSvgShell(instance) {
   }
 
   const svg = svgEl('svg', {
-    class: 'vd-chart-svg',
+    class: rtl ? 'vd-chart-svg vd-chart-rtl' : 'vd-chart-svg',
     width: size.width,
     height: size.height,
     viewBox: `0 0 ${size.width} ${size.height}`,
@@ -313,7 +345,7 @@ export function createSvgShell(instance) {
   instance.plot = plot;
   instance.clipId = clipId;
   instance.tooltipEl = null;
-  return { svg, size, theme, plot, margin, clipId };
+  return { svg, size, theme, plot, margin, clipId, rtl, rightAxis };
 }
 
 export function renderEmpty(svg, size, theme, message = 'No data', instance = null) {
@@ -359,7 +391,15 @@ export function drawAxisLine(svg, x1, y1, x2, y2, theme) {
 
 export function drawCartesianAxes(svg, config) {
   const { plot, xScale, yScale, xTicks, yTicks, theme, options, categoricalX } = config;
+  const rtl = config.rtl ?? plot.rtl ?? false;
+  const fmt = config.fmt || createFormatter(options);
+  const size = config.size || { width: plot.right + 24, height: plot.bottom + 46 };
   const axisGroup = append(svg, svgEl('g', { class: 'vd-chart-axes', 'aria-hidden': 'true' }));
+
+  // Primary y axis: left by default, right under `direction: 'rtl'`.
+  const primarySide = rtl ? 'right' : 'left';
+  const yTickX = primarySide === 'left' ? plot.left - 10 : plot.right + 10;
+  const yAnchor = primarySide === 'left' ? 'end' : 'start';
 
   yTicks.forEach((tick) => {
     const y = yScale(tick);
@@ -381,19 +421,91 @@ export function drawCartesianAxes(svg, config) {
       setText(
         svgEl('text', {
           class: 'vd-chart-tick-y',
-          x: plot.left - 10,
+          x: yTickX,
           y: y + 4,
           fill: theme.mutedTextColor,
           'font-size': 11,
-          'text-anchor': 'end',
+          'text-anchor': yAnchor,
         }),
-        formatTick(tick, options.yFormat),
+        fmt.tick(tick, options.yFormat),
       ),
     );
   });
 
   drawAxisLine(axisGroup, plot.left, plot.bottom, plot.right, plot.bottom, theme);
-  drawAxisLine(axisGroup, plot.left, plot.top, plot.left, plot.bottom, theme);
+  drawAxisLine(
+    axisGroup,
+    primarySide === 'left' ? plot.left : plot.right,
+    plot.top,
+    primarySide === 'left' ? plot.left : plot.right,
+    plot.bottom,
+    theme,
+  );
+
+  // Secondary (right/left in RTL) y axis with its own scale, domain and ticks.
+  const rightAxis = config.rightAxis || null;
+  if (rightAxis && rightAxis.scale) {
+    const side = rtl ? 'left' : 'right';
+    const rx = side === 'right' ? plot.right + 10 : plot.left - 10;
+    const anchor = side === 'right' ? 'start' : 'end';
+    drawAxisLine(
+      axisGroup,
+      side === 'right' ? plot.right : plot.left,
+      plot.top,
+      side === 'right' ? plot.right : plot.left,
+      plot.bottom,
+      theme,
+    );
+    (rightAxis.ticks || []).forEach((tick) => {
+      const y = rightAxis.scale(tick);
+      if (!isFiniteNumber(y)) return;
+      append(
+        axisGroup,
+        svgEl('line', {
+          class: 'vd-chart-tick-mark-y2',
+          x1: side === 'right' ? plot.right : plot.left - 5,
+          y1: y,
+          x2: side === 'right' ? plot.right + 5 : plot.left,
+          y2: y,
+          stroke: theme.axisColor,
+          'stroke-width': 1,
+        }),
+      );
+      append(
+        axisGroup,
+        setText(
+          svgEl('text', {
+            class: 'vd-chart-tick-y2',
+            x: rx,
+            y: y + 4,
+            fill: theme.mutedTextColor,
+            'font-size': 11,
+            'text-anchor': anchor,
+          }),
+          fmt.tick(tick, rightAxis.format || options.yAxisRight?.format),
+        ),
+      );
+    });
+    if (options.yAxisRight?.label) {
+      const labelX =
+        side === 'right' ? (plot.top + plot.bottom) / 2 : -((plot.top + plot.bottom) / 2);
+      append(
+        axisGroup,
+        setText(
+          svgEl('text', {
+            class: 'vd-chart-axis-label-y2',
+            x: labelX,
+            y: side === 'right' ? -(size.width - 14) : 15,
+            fill: theme.mutedTextColor,
+            'font-size': 12,
+            'text-anchor': 'middle',
+            transform: side === 'right' ? 'rotate(90)' : 'rotate(-90)',
+          }),
+          options.yAxisRight.label,
+        ),
+      );
+    }
+  }
 
   xTicks.forEach((tick) => {
     let x = xScale(tick);
@@ -412,6 +524,11 @@ export function drawCartesianAxes(svg, config) {
         'stroke-width': 1,
       }),
     );
+    const label = categoricalX
+      ? formatCategory(tick)
+      : config.xTickInterval && tick instanceof Date
+        ? fmt.timeTick(tick, config.xTickInterval)
+        : fmt.tick(tick, options.xFormat);
     append(
       axisGroup,
       setText(
@@ -423,7 +540,7 @@ export function drawCartesianAxes(svg, config) {
           'font-size': 11,
           'text-anchor': 'middle',
         }),
-        categoricalX ? formatCategory(tick) : formatTick(tick, options.xFormat),
+        label,
       ),
     );
   });
@@ -445,16 +562,17 @@ export function drawCartesianAxes(svg, config) {
   }
 
   if (options.yAxis?.label) {
+    const labelX = rtl ? (plot.top + plot.bottom) / 2 : -((plot.top + plot.bottom) / 2);
     append(
       axisGroup,
       setText(
         svgEl('text', {
-          x: -((plot.top + plot.bottom) / 2),
-          y: 15,
+          x: labelX,
+          y: rtl ? -(size.width - 14) : 15,
           fill: theme.mutedTextColor,
           'font-size': 12,
           'text-anchor': 'middle',
-          transform: 'rotate(-90)',
+          transform: rtl ? 'rotate(90)' : 'rotate(-90)',
         }),
         options.yAxis.label,
       ),
@@ -462,26 +580,43 @@ export function drawCartesianAxes(svg, config) {
   }
 }
 
-export function inferXScale(rows, plot, options) {
+export function inferXScale(rows, plot, options, view) {
   const values = rows.map((row) => row.x);
   const explicitType = options.xScale;
   const allNumeric = values.every((value) => toNumber(value) !== null);
   const allDates = values.every(isDateLike);
+  const xMin = view?.xMin ?? options.xMin;
+  const xMax = view?.xMax ?? options.xMax;
 
   if (explicitType === 'time' || (!explicitType && allDates)) {
     const times = values.map(toTime).filter(isFiniteNumber);
-    const minTime = options.xMin != null ? toTime(options.xMin) : null;
-    const maxTime = options.xMax != null ? toTime(options.xMax) : null;
+    const minTime = xMin != null ? toTime(xMin) : null;
+    const maxTime = xMax != null ? toTime(xMax) : null;
     const domain = niceDomain(times, {
       min: isFiniteNumber(minTime) ? minTime : undefined,
       max: isFiniteNumber(maxTime) ? maxTime : undefined,
     });
+    // Calendar-aware interval ticks when requested (`timeTicks: 'calendar'`,
+    // or implicitly when `xTickCount` is set); otherwise the 1.x linear-epoch
+    // ticks (the `timeTicks: 'linear'` escape hatch keeps them explicitly).
+    const tickCount = options.xTickCount ?? 5;
+    const timeMode = options.timeTicks ?? (options.xTickCount != null ? 'calendar' : 'linear');
+    let ticks;
+    let tickInterval = null;
+    if (timeMode === 'calendar') {
+      const selection = timeIntervalTicks(domain, options.xTickCount ?? 8);
+      ticks = selection.ticks.map((value) => new Date(value));
+      tickInterval = selection.interval;
+    } else {
+      ticks = scaleLinear({ domain, range: [plot.left, plot.right] })
+        .ticks(tickCount)
+        .map((value) => new Date(value));
+    }
     return {
       scale: scaleTime({ domain, range: [plot.left, plot.right] }),
       values: times,
-      ticks: scaleLinear({ domain, range: [plot.left, plot.right] })
-        .ticks(5)
-        .map((value) => new Date(value)),
+      ticks,
+      tickInterval,
       type: 'time',
       mapValue: toTime,
     };
@@ -489,12 +624,13 @@ export function inferXScale(rows, plot, options) {
 
   if (explicitType === 'linear' || (!explicitType && allNumeric)) {
     const nums = values.map(toNumber).filter(isFiniteNumber);
-    const domain = niceDomain(nums, { min: options.xMin, max: options.xMax });
+    const domain = niceDomain(nums, { min: xMin, max: xMax });
     const scale = scaleLinear({ domain, range: [plot.left, plot.right] });
     return {
       scale,
       values: nums,
-      ticks: scale.ticks(5),
+      ticks: scale.ticks(options.xTickCount ?? 5),
+      tickInterval: null,
       type: 'linear',
       mapValue: toNumber,
     };
@@ -508,6 +644,7 @@ export function inferXScale(rows, plot, options) {
       scale,
       values: domain,
       ticks: domain,
+      tickInterval: null,
       type: 'band',
       mapValue: (value) => String(value),
       bandwidth,
@@ -520,6 +657,7 @@ export function inferXScale(rows, plot, options) {
     scale: scalePoint({ domain, range: [plot.left, plot.right], padding: 0.5 }),
     values: domain,
     ticks: domain,
+    tickInterval: null,
     type: 'point',
     mapValue: (value) => String(value),
   };
@@ -635,16 +773,21 @@ export function buildSeriesList(options) {
       .filter((row) => row.x != null && isFiniteNumber(row.y));
 
   if (Array.isArray(options.series) && options.series.length) {
-    return options.series.map((series, seriesIndex) => {
-      const data = Array.isArray(series.data) && series.data.length ? series.data : sharedData;
-      const yAccessor = createAccessor(series.y ?? options.y, 'y');
-      return {
-        name: series.name ?? `Series ${seriesIndex + 1}`,
-        color: series.color,
-        seriesIndex,
-        rows: buildRows(data, yAccessor),
-      };
-    });
+    return options.series
+      .map((series, seriesIndex) => {
+        const data = Array.isArray(series.data) && series.data.length ? series.data : sharedData;
+        const yAccessor = createAccessor(series.y ?? options.y, 'y');
+        return {
+          name: series.name ?? `Series ${seriesIndex + 1}`,
+          color: series.color,
+          axis: series.axis === 'right' ? 'right' : 'left',
+          type: series.type,
+          hidden: series.hidden === true,
+          seriesIndex,
+          rows: buildRows(data, yAccessor),
+        };
+      })
+      .filter((series) => !series.hidden);
   }
 
   const singleRows = buildRows(sharedData, createAccessor(options.y, 'y'));
@@ -672,55 +815,180 @@ export function seriesColor(series, theme) {
  * Widths are estimated (no DOM text measurement available), which is fine for
  * the short series/category labels legends carry.
  */
-export function renderTopLegend(svg, items, theme, plot) {
+/**
+ * Legend paging: with more than 8 entries, show the first page of 7 plus a
+ * "+N more" button that cycles pages of 8 (1.x silently truncated at 8).
+ */
+export const LEGEND_PAGE_SIZE = 8;
+
+function legendToggleEnabled(options) {
+  return Boolean(
+    options &&
+    (options.legendToggle === true ||
+      (typeof options.legend === 'object' && options.legend?.toggle === true)),
+  );
+}
+
+function legendPageSlice(items, instance) {
+  if (items.length <= LEGEND_PAGE_SIZE) {
+    return { shown: items.slice(), moreCount: 0, page: 0, pageCount: 1 };
+  }
+  // Page 0 shows 7 items + "+N more"; later pages show 8 each, continuing
+  // right after the first page so no entry is ever skipped.
+  const pageCount = 1 + Math.ceil((items.length - (LEGEND_PAGE_SIZE - 1)) / LEGEND_PAGE_SIZE);
+  const page = Math.max(0, Math.min((instance?.legendPage ?? 0) | 0, pageCount - 1));
+  const startIndex = page === 0 ? 0 : LEGEND_PAGE_SIZE - 1 + (page - 1) * LEGEND_PAGE_SIZE;
+  const count = page === 0 ? LEGEND_PAGE_SIZE - 1 : LEGEND_PAGE_SIZE;
+  const shown = items.slice(startIndex, startIndex + count);
+  const moreCount = items.length - (startIndex + shown.length);
+  return { shown, moreCount, page, pageCount };
+}
+
+function appendLegendMoreButton(legend, x, y, moreCount, instance, theme) {
+  const button = svgEl('g', {
+    class: 'vd-chart-legend-more',
+    role: 'button',
+    tabindex: '0',
+    'aria-label': `${moreCount} more legend entries`,
+  });
+  append(
+    button,
+    setText(
+      svgEl('text', {
+        x,
+        y,
+        fill: theme.mutedTextColor,
+        'font-size': 11,
+      }),
+      `+${moreCount} more`,
+    ),
+  );
+  const cycle = () => {
+    if (!instance) return;
+    const total = instance.lastLegendItems?.length ?? 0;
+    const pageCount =
+      total <= LEGEND_PAGE_SIZE
+        ? 1
+        : 1 + Math.ceil((total - (LEGEND_PAGE_SIZE - 1)) / LEGEND_PAGE_SIZE);
+    instance.legendPage = ((((instance.legendPage ?? 0) + 1) % pageCount) + pageCount) % pageCount;
+    instance.render();
+  };
+  button.addEventListener('click', cycle);
+  button.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      cycle();
+    }
+  });
+  append(legend, button);
+  return button;
+}
+
+function appendLegendItem(legend, item, x, y, theme, options, instance, style = 'top') {
+  // 'top' items: swatch at y-8, label at x+14 (1.x renderTopLegend geometry).
+  // 'right' items: swatch at y-9, label at x+16 (1.x renderLegend geometry).
+  const rectDy = style === 'right' ? -9 : -8;
+  const labelDx = style === 'right' ? 16 : 14;
+  const interactive = legendToggleEnabled(options) && typeof item.onToggle === 'function';
+  const itemGroup = interactive
+    ? svgEl('g', {
+        class: `vd-chart-legend-item${item.hidden ? ' vd-chart-legend-item-hidden' : ''}`,
+        role: 'button',
+        tabindex: '0',
+        'aria-pressed': item.hidden ? 'true' : 'false',
+        'aria-label': `Toggle series ${formatCategory(item.label)}`,
+      })
+    : null;
+  const parent = itemGroup || legend;
+  append(
+    parent,
+    svgEl('rect', {
+      x,
+      y: y + rectDy,
+      width: 10,
+      height: 10,
+      rx: 2,
+      fill: item.color,
+    }),
+  );
+  append(
+    parent,
+    setText(
+      svgEl('text', {
+        x: x + labelDx,
+        y,
+        fill: theme.mutedTextColor,
+        'font-size': 11,
+      }),
+      formatCategory(item.label),
+    ),
+  );
+  if (itemGroup) {
+    const toggle = () => {
+      item.onToggle();
+      instance?.render();
+    };
+    itemGroup.addEventListener('click', toggle);
+    itemGroup.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    });
+    append(legend, itemGroup);
+  }
+}
+
+/**
+ * Horizontal legend along the top-right of the plot. Items: `{ label, color }`.
+ * Widths are estimated (no DOM text measurement available), which is fine for
+ * the short series/category labels legends carry.
+ */
+export function renderTopLegend(svg, items, theme, plot, options, instance) {
   if (!items.length) return;
-  const shown = items.slice(0, 8);
+  const opts = options || {};
+  const page = legendPageSlice(items, instance);
+  if (instance) instance.lastLegendItems = items;
+  const shown = page.shown;
   const widths = shown.map((item) => 14 + String(item.label).length * 6.5 + 14);
-  const total = widths.reduce((sum, w) => sum + w, 0);
+  let total = widths.reduce((sum, w) => sum + w, 0);
+  if (page.moreCount) total += 14 + String(`+${page.moreCount} more`).length * 6.5 + 14;
   let x = Math.max(plot.left, plot.right - total);
   const y = 14;
   const legend = append(svg, svgEl('g', { class: 'vd-chart-legend', 'aria-hidden': 'true' }));
   shown.forEach((item, index) => {
-    append(
-      legend,
-      svgEl('rect', {
-        x,
-        y: y - 8,
-        width: 10,
-        height: 10,
-        rx: 2,
-        fill: item.color,
-      }),
-    );
-    append(
-      legend,
-      setText(
-        svgEl('text', {
-          x: x + 14,
-          y,
-          fill: theme.mutedTextColor,
-          'font-size': 11,
-        }),
-        formatCategory(item.label),
-      ),
-    );
+    appendLegendItem(legend, item, x, y, theme, opts, instance);
     x += widths[index];
   });
+  if (page.moreCount) appendLegendMoreButton(legend, x, y, page.moreCount, instance, theme);
 }
 
-export function renderCartesianLegend(svg, items, options, theme, plot) {
+export function renderCartesianLegend(svg, items, options, theme, plot, instance) {
   if (!items.length) return;
   if (plot.legendGutter) {
-    renderRightLegend(svg, items, theme, plot);
+    renderRightLegend(svg, items, theme, plot, options, instance);
     return;
   }
-  renderTopLegend(svg, items, theme, plot);
+  renderTopLegend(svg, items, theme, plot, options, instance);
 }
 
 /** Draws the legend in the right-hand gutter that `createSvgShell` reserved for it. */
-export function renderRightLegend(svg, items, theme, plot) {
-  const shown = items.slice(0, 8);
-  renderLegend(svg, shown, (_label, item) => item.color, theme, plot.right + 12, plot.top + 12);
+export function renderRightLegend(svg, items, theme, plot, options, instance) {
+  const page = legendPageSlice(items, instance);
+  if (instance) instance.lastLegendItems = items;
+  renderLegend(
+    svg,
+    page.shown,
+    (_label, item) => item.color,
+    theme,
+    plot.right + 12,
+    plot.top + 12,
+    {
+      moreCount: page.moreCount,
+      options,
+      instance,
+    },
+  );
 }
 
 export function dataLabelConfig(options) {
@@ -729,8 +997,9 @@ export function dataLabelConfig(options) {
   return typeof dl === 'object' ? dl : {};
 }
 
-export function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle') {
+export function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle', fmt) {
   if (!isFiniteNumber(x) || !isFiniteNumber(y)) return;
+  const format = fmt || createFormatter();
   append(
     svg,
     setText(
@@ -743,7 +1012,7 @@ export function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle') {
         'text-anchor': anchor,
         'aria-hidden': 'true',
       }),
-      typeof cfg.format === 'function' ? cfg.format(value) : formatNumber(value),
+      typeof cfg.format === 'function' ? cfg.format(value) : format.number(value),
     ),
   );
 }
@@ -836,32 +1105,122 @@ export function drawAnnotations(svg, options, plot, xScale, yScale, theme, clipI
   });
 }
 
-export function renderLegend(svg, rows, colorScale, theme, x, y) {
+export function renderLegend(svg, rows, colorScale, theme, x, y, extras = {}) {
   const legend = append(svg, svgEl('g', { class: 'vd-chart-legend', 'aria-hidden': 'true' }));
-  rows.slice(0, 8).forEach((row, index) => {
+  const opts = extras.options || {};
+  rows.forEach((row, index) => {
     const itemY = y + index * 20;
-    append(
+    appendLegendItem(
       legend,
-      svgEl('rect', {
-        x,
-        y: itemY - 9,
-        width: 10,
-        height: 10,
-        rx: 2,
-        fill: colorScale(row.label, row),
-      }),
-    );
-    append(
-      legend,
-      setText(
-        svgEl('text', {
-          x: x + 16,
-          y: itemY,
-          fill: theme.mutedTextColor,
-          'font-size': 11,
-        }),
-        formatCategory(row.label),
-      ),
+      {
+        label: row.label,
+        color: colorScale(row.label, row),
+        hidden: row.hidden,
+        onToggle: row.onToggle,
+      },
+      x,
+      itemY,
+      theme,
+      opts,
+      extras.instance,
+      'right',
     );
   });
+  if (extras.moreCount) {
+    appendLegendMoreButton(
+      legend,
+      x,
+      y + rows.length * 20,
+      extras.moreCount,
+      extras.instance,
+      theme,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// v2 capabilities: zoom view bounds + per-axis y scale construction
+// ---------------------------------------------------------------------------
+
+/**
+ * Effective axis bounds: the zoom view (`instance.view`) overrides the static
+ * `xMin/xMax/yMin/yMax` options until `resetZoom()` clears it.
+ */
+export function viewBounds(instance) {
+  const options = instance.options || {};
+  const view = instance.view || {};
+  return {
+    xMin: view.xMin ?? options.xMin,
+    xMax: view.xMax ?? options.xMax,
+    yMin: view.yMin ?? options.yMin,
+    yMax: view.yMax ?? options.yMax,
+  };
+}
+
+/**
+ * Build the left (and, when used, right) y scales for a cartesian chart.
+ * `groups`: `[{ axis: 'left' | 'right', rows: [{ y }], domain? }]` — a group's
+ * `domain` may be precomputed (stacked charts) to override niceDomain.
+ * Returns `{ left: { scale, domain, ticks }, right: { ... } | null }`.
+ * With no `yScale`/`yScaleRight` option and a single left group this produces
+ * exactly the 1.x `scaleLinear` + `ticks(yTickCount ?? 5)`.
+ */
+export function buildYScales(instance, plot, groups, opts = {}) {
+  const options = instance.options || {};
+  const view = viewBounds(instance);
+  const build = (group) => {
+    const right = group.axis === 'right';
+    const cfg = right ? options.yAxisRight || {} : {};
+    const scaleName = right ? (options.yScaleRight ?? options.yScale) : options.yScale;
+    const values = group.rows.map((row) => row.y);
+    let domain =
+      group.domain != null
+        ? group.domain
+        : niceDomain(values, {
+            includeZero:
+              opts.includeZero !== undefined ? opts.includeZero : options.yIncludeZero !== false,
+            min: right ? undefined : view.yMin,
+            max: right ? undefined : view.yMax,
+            tickCount: cfg.tickCount ?? options.yTickCount,
+          });
+    if (scaleName === 'log') {
+      domain = clampPositiveDomain(domain, values);
+    }
+    const scale = resolveContinuousScale(scaleName, {
+      domain,
+      range: [plot.bottom, plot.top],
+    });
+    return {
+      scale,
+      domain,
+      ticks: scale.ticks(cfg.tickCount ?? options.yTickCount ?? 5),
+      axis: group.axis,
+    };
+  };
+  const leftGroup = groups.find((g) => g.axis !== 'right') || { axis: 'left', rows: [] };
+  const rightGroup = groups.find((g) => g.axis === 'right');
+  const left = build(leftGroup);
+  const right =
+    rightGroup && options.yAxisRight && rightGroup.rows.length ? build(rightGroup) : null;
+  return { left, right };
+}
+
+/** Pick the y-scale info for a series (per-series `axis: 'right'` binding). */
+export function yInfoForSeries(yScales, axis) {
+  return axis === 'right' && yScales.right ? yScales.right : yScales.left;
+}
+
+/** Legend items for a multi-series chart, including hidden series (toggle). */
+export function seriesLegendItems(instance, theme) {
+  const options = instance.options;
+  const raw = Array.isArray(options.series) ? options.series : [];
+  return raw.map((series, index) => ({
+    label: series.name ?? `Series ${index + 1}`,
+    color: series.color || theme.colors[index % theme.colors.length],
+    hidden: series.hidden === true,
+    onToggle: () => {
+      const target = options.series[index];
+      if (target) target.hidden = target.hidden !== true;
+    },
+  }));
 }
