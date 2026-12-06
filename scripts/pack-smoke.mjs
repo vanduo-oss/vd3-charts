@@ -116,6 +116,10 @@ try {
       "if (typeof registerChartType !== 'function' || typeof createChart !== 'function') throw new Error('./core registry exports missing');",
       "if (!listChartTypes().includes('bar')) throw new Error('./core registry missing built-ins');",
       "if (SubVueChart == null || typeof useChart !== 'function') throw new Error('./vue subpath exports missing');",
+      "const coreEsm = import.meta.resolve('@vanduo-oss/vd3-charts/core');",
+      "const vueEsm = import.meta.resolve('@vanduo-oss/vd3-charts/vue');",
+      "if (!coreEsm.endsWith('/dist/core.js')) throw new Error('./core import condition resolved to ' + coreEsm);",
+      "if (!vueEsm.endsWith('/dist/vue.js')) throw new Error('./vue import condition resolved to ' + vueEsm);",
       `if (VD_CHARTS_VERSION !== ${JSON.stringify(manifest.version)}) throw new Error('Version mismatch');`,
     ].join('\n'),
   );
@@ -151,22 +155,17 @@ try {
   const require = createRequire(path.join(consumer, 'package.json'));
   const css = require.resolve('@vanduo-oss/vd3-charts/css');
   if (!css.endsWith('vd3-charts.css')) fail(`CSS export resolved to ${css}`);
-  // Subpath resolution through the exports map (import + require conditions).
-  const coreEsm = require.resolve('@vanduo-oss/vd3-charts/core', { conditions: ['import'] });
-  const coreCjs = require.resolve('@vanduo-oss/vd3-charts/core', { conditions: ['require'] });
-  const vueEsm = require.resolve('@vanduo-oss/vd3-charts/vue', { conditions: ['import'] });
-  const vueCjs = require.resolve('@vanduo-oss/vd3-charts/vue', { conditions: ['require'] });
-  for (const resolved of [coreEsm, coreCjs, vueEsm, vueCjs]) {
+  // Subpath resolution through the exports map (require condition here; the
+  // import condition is asserted via import.meta.resolve in the ESM consumer).
+  const coreCjs = require.resolve('@vanduo-oss/vd3-charts/core');
+  const vueCjs = require.resolve('@vanduo-oss/vd3-charts/vue');
+  for (const resolved of [coreCjs, vueCjs]) {
     if (!resolved.includes(`${path.sep}dist${path.sep}`)) {
       fail(`Subpath resolved outside dist: ${resolved}`);
     }
   }
-  if (!coreEsm.endsWith('core.js') || !coreCjs.endsWith('core.cjs')) {
-    fail(`./core resolution wrong: import=${coreEsm} require=${coreCjs}`);
-  }
-  if (!vueEsm.endsWith('vue.js') || !vueCjs.endsWith('vue.cjs')) {
-    fail(`./vue resolution wrong: import=${vueEsm} require=${vueCjs}`);
-  }
+  if (!coreCjs.endsWith('core.cjs')) fail(`./core require resolution wrong: ${coreCjs}`);
+  if (!vueCjs.endsWith('vue.cjs')) fail(`./vue require resolution wrong: ${vueCjs}`);
 
   // Node (no-DOM) smoke of ./core in a consumer WITHOUT vue installed: the
   // core entry must import nothing (no vue, no DOM access) and stay side-effect-free.
