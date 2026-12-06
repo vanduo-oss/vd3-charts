@@ -36,10 +36,25 @@ Charts use Vanduo `--vd-*` tokens, with fallbacks. `@vanduo-oss/vd3` is not a de
 
 ## Extension points
 
-- **Chart-type registry** (core): `registerChartType(kind, { defaults?, render })`, `unregisterChartType(kind)`, `getChartType(kind)`, `listChartTypes()`, plus the generic `createChart(type, options)`. `type` resolves registry → built-ins → `BarChart` fallback, so `<VdChart type="...">` renders registered plugin types too. See [recipes/gauge.vue](./recipes/gauge.vue).
+- **Chart-type registry** (core): `registerChartType(kind, { defaults?, render })`, `unregisterChartType(kind)`, `getChartType(kind)`, `listChartTypes()`, plus the generic `createChart(type, options)`. `type` resolves registry → built-ins → `BarChart` fallback, so `<VdChart type="...">` renders registered plugin types too. See [recipes/custom-type.vue](./recipes/custom-type.vue).
+- **Built-in chart types**: `bar`, `line`, `area`, `scatter`, `donut`, `pie`, plus the plugin types `gauge`, `heatmap`, `boxplot`, `candlestick`, `histogram`, `waterfall`, `funnel`, `radar`, `bubble`, and `combo` — all registered from the package entry, so `<VdChart type="gauge">` works with no plugin code. See [recipes/gauge.vue](./recipes/gauge.vue).
 - **Lifecycle hooks**: every core instance has `on`/`off` for `beforeRender`, `afterRender`, `beforeUpdate`, `destroy`. A throwing hook is reported via `console.warn` and never breaks the render.
 - **Renderer interface**: instances accept `renderer: 'svg'` (default) and expose `setRenderer(name)` / `hitTest(x, y)`; custom renderers plug in via `registerRenderer({ name, mount, render, hitTest, destroy })`.
 - **`useChart(options)`** (vue entry): composable returning `{ el, instance, update, refresh, destroy }`; bind `el` to a div and the chart mounts/destroys with the component.
+
+## Capabilities (all optional, 1.x defaults unchanged)
+
+Everything below is additive: omit the options and charts render exactly as in
+1.x, and an unknown `type` still falls back to a bar chart.
+
+- **Scales & axes**: `yScale` / `yScaleRight` (`'linear'` default, `'log'`, `'sqrt'`, `'symlog'`) with core `scaleLog` / `scaleSqrt` / `scaleSymlog`; `xTickCount` picks calendar-aware time intervals (weeks/months/years, UTC-safe; opt-in, `timeTicks: 'linear'` restores 1.x epoch ticks); `yAxisRight` + `series[].axis: 'right'` adds a secondary right axis.
+- **Curves & gaps**: `curve: 'step' | 'monotone'` for line/area, `connectNulls: false` splits paths at null y (default `true` = 1.x).
+- **Stacking**: `stack: true | 'percent' | groupKey` on bar/area.
+- **Interaction**: `zoom: { x?, y?, brush?, wheel? }` (brush drag, wheel, `+`/`-`/`0` keys) + `instance.resetZoom()`; `crosshair: true` (crosshair + shared nearest-x tooltip, `role="status"`); legend click-toggle (`legend: { toggle: true }`) hiding `series[].hidden`; "+N more" legend paging beyond 8 items; hover emphasis classes.
+- **Animation**: `animation: { duration?, easing?, delay?, stagger? }` via WAAPI on mark opacity/transform, skipped under `prefers-reduced-motion: reduce`.
+- **Export**: `instance.toSVG()` / `toCSV()` / `toPNG()` — see [recipes/export.vue](./recipes/export.vue).
+- **i18n & theming**: `locale` (BCP-47) threads through all `Intl` output including aria and the data table (`setNumberFormatter` to override); `direction: 'rtl'`; `palette: 'colorblind'` or `string[]`; dark-chrome fallbacks in the stylesheet.
+- **Zoom recipe**: [recipes/zoom.vue](./recipes/zoom.vue). Plugin-type recipes: [gauge](./recipes/gauge.vue), [heatmap](./recipes/heatmap.vue), [boxplot](./recipes/boxplot.vue), [candlestick](./recipes/candlestick.vue), [histogram](./recipes/histogram.vue), [waterfall](./recipes/waterfall.vue), [funnel](./recipes/funnel.vue), [radar](./recipes/radar.vue), [bubble](./recipes/bubble.vue), [combo](./recipes/combo.vue).
 
 ## Security
 
@@ -51,12 +66,12 @@ This repo is monitored with [Snyk](https://snyk.io/?utm_source=open-source&utm_m
 
 ## Exports
 
-| Export | Contents |
-| --- | --- |
-| `@vanduo-oss/vd3-charts` | Vue wrappers, core factories, scales, helpers, registry, `useChart`, `VD_CHARTS_VERSION` |
-| `@vanduo-oss/vd3-charts/core` | Framework-agnostic core only — zero imports (no `vue`, Node-safe) |
-| `@vanduo-oss/vd3-charts/vue` | Vue wrappers (`VdChart` family) + `useChart` |
-| `@vanduo-oss/vd3-charts/css` | Stylesheet (`dist/vd3-charts.css`) |
+| Export                        | Contents                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `@vanduo-oss/vd3-charts`      | Vue wrappers, core factories, scales, helpers, registry, `useChart`, `VD_CHARTS_VERSION` |
+| `@vanduo-oss/vd3-charts/core` | Framework-agnostic core only — zero imports (no `vue`, Node-safe)                        |
+| `@vanduo-oss/vd3-charts/vue`  | Vue wrappers (`VdChart` family) + `useChart`                                             |
+| `@vanduo-oss/vd3-charts/css`  | Stylesheet (`dist/vd3-charts.css`)                                                       |
 
 ## Development
 

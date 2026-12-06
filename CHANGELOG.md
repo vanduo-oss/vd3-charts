@@ -2,6 +2,52 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
+## Unreleased
+
+Purely additive capabilities release (version stays `1.2.1`; every new option
+defaults to the 1.x behavior and all 1.x exports, props, events, DOM classes,
+and `vd-chart-*` classes are unchanged; an unknown `type` still falls back to
+`BarChart`).
+
+### Added
+
+- **Scales & axes** — `scaleLog`, `scaleSqrt`, `scaleSymlog` continuous scales
+  plus a `yScale`/`yScaleRight` option (`'linear'` default, `'log'`, `'sqrt'`,
+  `'symlog'`) on cartesian charts; calendar-aware time axes via `xTickCount`
+  (d3-like closest-interval selection, UTC-safe weeks/months/years; opt-in —
+  pass `timeTicks: 'linear'` for the 1.x epoch ticks) with a `formatTimeTick`
+  helper; secondary right y axis through `yAxisRight` + `series[].axis: 'right'`
+  (`.vd-chart-tick-y2`, `.vd-chart-axis-label-y2`).
+- **Curves & gaps** — `curve: 'step' | 'monotone'` for line/area paths and
+  `connectNulls: false` to split paths at null y values (default `true` keeps
+  the 1.x bridging).
+- **Stacking** — `stack: true | 'percent' | groupKey` for bar and area series,
+  recomputing domains and the data table.
+- **Interaction** — `zoom: { x?, y?, brush?, wheel? }` (brush rubber-band,
+  wheel zoom around the cursor, `+`/`-`/`0` keys) with `instance.resetZoom()`;
+  `crosshair: true` for a crosshair plus shared nearest-x tooltip
+  (`role="status"`); legend click-toggle via `legend: { toggle: true }` /
+  `legendToggle: true` flipping `series[].hidden`; paged "+N more" legend
+  beyond 8 items; hover emphasis classes on marks and legend items.
+- **Animation** — `animation: { duration?, easing?, delay?, stagger? }` (or
+  `true`) animates mark opacity/transform via the Web Animations API and is
+  skipped entirely under `prefers-reduced-motion: reduce`.
+- **Export** — `instance.toSVG()`, `instance.toCSV()`, `instance.toPNG()`.
+- **Internationalization & theming** — `locale` threads a BCP-47 tag through
+  every `Intl` output (ticks, labels, tooltip, aria, data table) with
+  `setNumberFormatter`/`getNumberFormatter` overrides; `direction: 'rtl'`
+  mirrors the layout (`.vd-chart-rtl`); `palette: 'colorblind'` or a custom
+  `string[]`; dark-chrome fallbacks in the stylesheet for
+  `[data-theme="dark"]` and `prefers-color-scheme: dark`.
+- **Ten built-in plugin chart types** — `gauge`, `heatmap`, `boxplot`,
+  `candlestick`, `histogram`, `waterfall`, `funnel`, `radar`, `bubble`
+  (`r` accessor), and `combo` (bar+line with secondary axis), each with the
+  standard accessibility surface (graphics roles, data table, roving keyboard
+  focus) and a recipe in `recipes/`.
+- **Vue surface** — `VdChart` (and the typed wrappers) declare props for all
+  of the above; `VdChartType` covers the 16 registered kinds; updated
+  `dist/*.d.ts` declarations.
+
 ## 1.2.1 — 2026-11-29
 
 ### Fixed
