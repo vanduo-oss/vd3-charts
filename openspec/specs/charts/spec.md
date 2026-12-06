@@ -3,7 +3,9 @@
 ## Purpose
 Vue chart wrappers (`VdChart` and typed convenience charts) plus the
 framework-agnostic chart core, scales, and helpers on the package root.
+
 ## Requirements
+
 ### Requirement: charts subpath exports Vue wrappers alongside the core
 
 The package entry SHALL export the Vue wrappers (`VdChart` and typed
@@ -53,10 +55,10 @@ The charts module SHALL NOT export `init`, `destroy` (module-level),
 - **THEN** the import succeeds (guarded helpers like `resolveTheme` return
   fallback values instead of touching the DOM)
 
-### Requirement: charts version constant is 1.2.1
+### Requirement: charts version constant is 2.0.0
 
-`VD_CHARTS_VERSION` SHALL be `'1.2.1'` (continuing the `1.0.0` → `1.1.0` →
-`1.1.1` → `1.2.1` lineage for Vue wrapper prop parity, CSS color strings, polar
+`VD_CHARTS_VERSION` SHALL be `'2.0.0'` (continuing the `1.0.0` → `1.1.0` →
+`1.1.1` → `1.2.1` → `2.0.0` lineage for Vue wrapper prop parity, CSS color strings, polar
 `color`, `legend.position`, automatic theme reactivity, and release QA gates)
 and MUST equal `package.json` `version`.
 
@@ -64,7 +66,7 @@ and MUST equal `package.json` `version`.
 
 - **GIVEN** the charts core and `package.json`
 - **WHEN** `VD_CHARTS_VERSION` is compared against `package.json` `version`
-- **THEN** both are exactly `'1.2.1'`
+- **THEN** both are exactly `'2.0.0'`
 
 ### Requirement: charts stylesheet ships as a css subpath
 
@@ -85,7 +87,7 @@ The repo SHALL provide Vitest coverage for `createAccessor`, scales
 (`scaleLinear`, `scaleBand`, `scalePoint`, `scaleTime`, `scaleOrdinal`),
 `niceDomain`/`ticks`, path helpers (`linePath`, `areaPath`, `arcPath`), factory
 options (`innerRadiusRatio`, row filtering), and `VdChart` mount/update/unmount.
-The suite MUST assert `VD_CHARTS_VERSION === '1.2.1'` and matches `package.json`
+The suite MUST assert `VD_CHARTS_VERSION === '2.0.0'` and matches `package.json`
 `version`. Scale/path/accessor specs SHALL run in Node; factory and mount specs
 run under jsdom.
 
@@ -109,7 +111,7 @@ run under jsdom.
 
 - **GIVEN** the charts unit suite
 - **WHEN** it compares `VD_CHARTS_VERSION` with `package.json` `version`
-- **THEN** the test fails unless both are exactly `'1.2.1'`
+- **THEN** the test fails unless both are exactly `'2.0.0'`
 
 ### Requirement: charts real-browser smoke coverage
 
@@ -377,3 +379,269 @@ resolved theme tokens change and disconnecting the observer on `destroy()`.
 - **WHEN** `data-theme` or inline theme variables mutate
 - **THEN** the chart re-renders with the updated resolved theme without
   requiring a manual `refresh()` call
+
+### Requirement: core and vue subpath exports
+
+The package SHALL expose `./core` (framework-agnostic core only, zero imports)
+and `./vue` (Vue wrappers) subpaths alongside the unchanged root `"."` export.
+The `./core` build output MUST NOT import `vue`; `assertIsolation()` SHALL fail
+the build otherwise.
+
+#### Scenario: vanilla consumer imports the core without vue
+
+- **GIVEN** a Node process without a DOM and without `vue` installed
+- **WHEN** `@vanduo-oss/vd3-charts/core` is imported
+- **THEN** the import succeeds and `BarChart`, `scaleLinear`, and
+  `VD_CHARTS_VERSION` are available
+
+#### Scenario: pack smoke verifies subpaths
+
+- **GIVEN** the packed tarball
+- **WHEN** `pack-smoke.mjs` runs
+- **THEN** `require.resolve('@vanduo-oss/vd3-charts/core')` and
+  `.../vue` succeed and the ESM/CJS consumers import both
+
+### Requirement: chart type plugin registry
+
+The core SHALL provide `registerChartType(kind, definition)`,
+`unregisterChartType(kind)`, `getChartType(kind)`, and `listChartTypes()`.
+Factories SHALL resolve `type` through the registry first, then the six
+built-ins, then fall back to `BarChart` for unknown types (1.x behavior).
+
+#### Scenario: a registered custom type renders through VdChart
+
+- **GIVEN** `registerChartType('gauge', { render })` has been called
+- **WHEN** `<VdChart type="gauge" :data="..." />` mounts
+- **THEN** the custom renderer produces the marks and unknown types still
+  fall back to bar
+
+### Requirement: chart instance lifecycle hooks
+
+`ChartInstance` SHALL emit `beforeRender`, `afterRender`, `beforeUpdate`, and
+`destroy` to listeners registered via `on`/`off`. A throwing hook SHALL be
+isolated and reported via `console.warn` without breaking the render.
+
+#### Scenario: hook observes render
+
+- **GIVEN** `instance.on('afterRender', spy)`
+- **WHEN** `instance.update({ data })` runs
+- **THEN** `spy` was called exactly once after the DOM was rebuilt
+
+### Requirement: renderer interface with svg default
+
+`ChartInstance` SHALL accept `renderer: 'svg'` (default) and expose
+`setRenderer(name)`. The render pipeline SHALL delegate mark drawing to the
+active renderer implementing the documented interface. Only `'svg'` is required
+in this change.
+
+#### Scenario: default renderer is svg
+
+- **GIVEN** a `BarChart` created without a `renderer` option
+- **WHEN** it renders
+- **THEN** marks are SVG elements inside `.vd-chart-marks` (unchanged from 1.x)
+
+### Requirement: useChart composable
+
+The Vue entry SHALL export `useChart(options)` returning
+`{ el, instance, update, refresh, destroy }`, mounting on `onMounted` and
+destroying on `onBeforeUnmount`.
+
+#### Scenario: composable lifecycle
+
+- **GIVEN** a component calling `useChart({ type: 'bar', data })` with the
+  returned `el` bound to a div
+- **WHEN** the component mounts and later unmounts
+- **THEN** a chart renders into `el` and `destroy()` runs on unmount with no
+  leaked observers
+
+### Requirement: zoom and brush interaction
+
+When `zoom.brush` is enabled, dragging on the plot background SHALL draw a
+selection rect and, on release, narrow the view domain to the selection;
+`instance.resetZoom()` SHALL restore the full domain. Absent `zoom`, behavior
+SHALL be identical to 1.x.
+
+#### Scenario: brush narrows the x domain
+
+- **GIVEN** a line chart with `zoom: { x: true, brush: true }` and 12 months of data
+- **WHEN** the user brushes from March to June and releases
+- **THEN** the x axis shows only March–June and `resetZoom()` restores all 12
+
+### Requirement: crosshair with shared tooltip
+
+When `crosshair: true` on line/area/scatter, hovering the plot SHALL draw a
+vertical guide at the nearest x and show one tooltip listing every visible
+series' value at that x, announced through the existing `role="status"` live
+region.
+
+#### Scenario: shared tooltip lists all series
+
+- **GIVEN** a two-series line chart with `crosshair: true`
+- **WHEN** the pointer moves over the plot
+- **THEN** the tooltip contains one row per series with swatch, label, and value
+
+### Requirement: legend toggle and overflow paging
+
+Clicking a legend item SHALL toggle its series' visibility (excluded from
+render and domain). More than 8 legend entries SHALL render a paged "+N more"
+control instead of silently truncating.
+
+#### Scenario: hidden series leaves the domain
+
+- **GIVEN** a bar chart with series A (values up to 100) and B (up to 10)
+- **WHEN** legend item A is clicked
+- **THEN** A's marks are gone and the y domain max derives from B alone
+
+### Requirement: stacking for bar and area
+
+`stack: true | 'percent' | <key>` on bar/area SHALL stack series (100% mode
+normalizes to 1). Without `stack`, rendering SHALL match 1.x grouped/overlapping
+behavior exactly.
+
+#### Scenario: stacked domain is the sum
+
+- **GIVEN** two stacked series with maxima 60 and 40
+- **WHEN** `stack: true` renders
+- **THEN** the y domain reaches 100 and bars are drawn bottom-up from zero
+
+### Requirement: extended scales and calendar-aware time axis
+
+The core SHALL export `scaleLog`, `scaleSqrt`, `scaleSymlog`; `yScale` SHALL
+accept `'log' | 'sqrt' | 'symlog'`; time axes SHALL pick calendar intervals
+(second…year) to satisfy `xTickCount` (default 8) with multi-level formats.
+
+#### Scenario: monthly data ticks land on month starts
+
+- **GIVEN** a time line chart spanning 2026 with `xTickCount: 6`
+- **WHEN** it renders
+- **THEN** ticks fall on month boundaries, not mid-month epoch steps
+
+### Requirement: animation option honoring reduced motion
+
+`animation: { duration, easing, delay, stagger }` SHALL animate mark
+enter/update via WAAPI on opacity/transform only. Under
+`prefers-reduced-motion: reduce` or `animation: false`, no animation SHALL run.
+
+#### Scenario: reduced motion disables animation
+
+- **GIVEN** a chart with `animation: { duration: 300 }` in a reduced-motion
+  environment
+- **WHEN** data updates
+- **THEN** marks swap instantly and no `animate()` call occurs
+
+### Requirement: export APIs
+
+`instance.toSVG()` SHALL return a standalone SVG string with inlined theme;
+`toCSV()` SHALL serialize the visible data; `toPNG({ scale, background })`
+SHALL resolve a PNG data URL via canvas.
+
+#### Scenario: exported PNG is not blank
+
+- **GIVEN** a rendered bar chart in a browser
+- **WHEN** `await instance.toPNG()` resolves
+- **THEN** the decoded image has more than 1000 non-background pixels
+
+### Requirement: locale, rtl, and palette options
+
+`locale` SHALL drive all `Intl.NumberFormat`/`Intl.DateTimeFormat` output
+including aria-labels and the data table; `direction: 'rtl'` SHALL mirror axis
+side and margins; `palette: 'colorblind' | string[]` SHALL override the default
+categorical colors.
+
+#### Scenario: locale formats ticks
+
+- **GIVEN** `locale: 'de-DE'` and a y value of 1234.5
+- **WHEN** the chart renders
+- **THEN** the tick label uses German formatting (`1.234,5`)
+
+### Requirement: plugin-registered chart types
+
+The registry SHALL support at least these additional types in 2.0.0: `gauge`,
+`heatmap`, `boxplot`, `candlestick`, `histogram`, `waterfall`, `funnel`,
+`radar`, `bubble`, `combo`, each with unit tests, a recipe, and the standard
+a11y surface (roles, data table, keyboard nav).
+
+#### Scenario: gauge renders through VdChart
+
+- **GIVEN** the gauge type registered
+- **WHEN** `<VdChart type="gauge" :data="[{ value: 72, max: 100 }]" />` mounts
+- **THEN** an SVG arc and needle render with `role="graphics-document document"`
+
+### Requirement: delegated mark events
+
+Mark interactions SHALL be handled by listeners on the marks group resolving
+marks via `data-vd-mark-key`, not by per-mark listeners. Behavior (tooltip,
+click, keyboard, touch) SHALL be unchanged.
+
+#### Scenario: one listener set for 1000 marks
+
+- **GIVEN** a scatter chart with 1000 points
+- **WHEN** the chart renders
+- **THEN** the marks group carries the delegated listeners and individual
+  marks carry none; hovering any mark still shows its tooltip
+
+### Requirement: keyed partial mark updates
+
+Re-renders SHALL reuse existing mark nodes by `data-vd-mark-key`, updating
+attributes in place and inserting/removing only the diff. With 1.x options the
+resulting DOM SHALL be structurally identical to a full rebuild; focused mark
+keeps focus.
+
+#### Scenario: focus survives a data update
+
+- **GIVEN** a focused mark with key `k` and a data update that keeps a mark `k`
+- **WHEN** `update()` runs
+- **THEN** `document.activeElement` is still the mark node for `k`
+
+### Requirement: LTTB decimation above threshold
+
+Line/area/scatter SHALL apply LTTB downsampling to the drawn path when in-view
+points exceed `decimation.threshold` (default 2000), always keeping first and
+last, and SHALL map tooltip/click back to the nearest original point.
+`decimation: false` SHALL disable it.
+
+#### Scenario: 10k points decimate to the threshold
+
+- **GIVEN** a 10k-point line chart
+- **WHEN** it renders
+- **THEN** the path has at most `threshold` points, includes the true
+  first/last, and preserves the global maximum pixel
+
+### Requirement: canvas renderer and auto switching
+
+`renderer: 'canvas'` SHALL draw the marks layer on a DPR-aware canvas while
+axes/legend/tooltip/table remain SVG/DOM; `renderer: 'auto'` SHALL switch to
+canvas when marks exceed `autoThreshold` (default 2000). Keyboard focus SHALL
+use an SVG focus ring over the logical mark list in canvas mode. Default
+`renderer: 'svg'` output SHALL be unchanged.
+
+#### Scenario: auto picks canvas for 100k points
+
+- **GIVEN** a 100k-point line chart with `renderer: 'auto'`
+- **WHEN** it renders
+- **THEN** a canvas element is present, no per-point SVG circles exist, and
+  hover hit-testing still shows the nearest point's tooltip
+
+### Requirement: streaming data API
+
+`instance.appendData(rows)` and `prependData(rows)` SHALL update the chart
+incrementally; `maxPoints` SHALL cap the buffer by dropping from the opposite
+end.
+
+#### Scenario: append grows the domain cheaply
+
+- **GIVEN** a line chart with `maxPoints: 5000`
+- **WHEN** 6000 rows are appended in batches
+- **THEN** the chart shows the last 5000 and the domain spans them
+
+### Requirement: size and perf budgets are gated
+
+`scripts/check-size.mjs` SHALL enforce gzip budgets per dist entry inside
+`release:check`, and `tests/e2e/perf.spec.ts` SHALL assert render/hit-test
+budgets at 10k and 100k points (5-trial median) against the built dist.
+
+#### Scenario: release gate fails on budget breach
+
+- **GIVEN** a change that pushes dist/index.js gzip over budget
+- **WHEN** `pnpm run release:check` runs
+- **THEN** check-size exits non-zero before pack-smoke

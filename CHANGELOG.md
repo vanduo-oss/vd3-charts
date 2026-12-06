@@ -2,15 +2,23 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
-## Unreleased
+## 2.0.0 — 2026-12-06
 
-Purely additive capabilities release (version stays `1.2.1`; every new option
-defaults to the 1.x behavior and all 1.x exports, props, events, DOM classes,
-and `vd-chart-*` classes are unchanged; an unknown `type` still falls back to
-`BarChart`).
+Purely additive major release, aligned with the `@vanduo-oss/vd3` 2.0.0 wave:
+every new option defaults to the 1.x behavior.
 
 ### Added
 
+- **Foundation** — `./core` and `./vue` subpath exports alongside the unchanged
+  root `"."` entry (`dist/core.*` has zero imports and loads in Node without a
+  DOM); a chart-type plugin registry (`registerChartType`,
+  `unregisterChartType`, `getChartType`, `listChartTypes`) plus instance
+  lifecycle hooks (`on`/`off` for `beforeRender`, `afterRender`,
+  `beforeUpdate`, `destroy`; a throwing hook is isolated and reported via
+  `console.warn` without breaking the render); a renderer interface on
+  `ChartInstance` (`setRenderer`, SVG stays the default); and a
+  `useChart(options)` Vue composable returning
+  `{ el, instance, update, refresh, destroy }`.
 - **Scales & axes** — `scaleLog`, `scaleSqrt`, `scaleSymlog` continuous scales
   plus a `yScale`/`yScaleRight` option (`'linear'` default, `'log'`, `'sqrt'`,
   `'symlog'`) on cartesian charts; calendar-aware time axes via `xTickCount`
@@ -47,6 +55,28 @@ and `vd-chart-*` classes are unchanged; an unknown `type` still falls back to
 - **Vue surface** — `VdChart` (and the typed wrappers) declare props for all
   of the above; `VdChartType` covers the 16 registered kinds; updated
   `dist/*.d.ts` declarations.
+- **Performance** — event delegation (one pointer/click/keyboard listener set
+  on the marks group, resolved through `data-vd-mark-key`, instead of ~7
+  listeners per mark); keyed partial mark updates that patch existing mark
+  nodes in place and insert/remove only the diff (1.x options render
+  byte-identical DOM, pinned by the golden snapshots); LTTB decimation for
+  line/area/scatter above `decimation.threshold` (default 2000, `decimation:
+  false` opts out) with the original points kept for tooltips and the data
+  table; a canvas renderer behind `renderer: 'svg' | 'canvas' | 'auto'`
+  (default `'svg'`; `'auto'` switches to canvas above `autoThreshold` marks
+  while axes/legend/tooltip/table stay SVG/DOM, with spatial-index
+  hit-testing); streaming `appendData`/`prependData`/`maxPoints`; and gated
+  size/perf budgets (gzip budgets in `scripts/check-size.mjs`, Playwright
+  budgets for 10k/100k-point renders and hit-tests).
+
+### Backwards compatibility
+
+2.0.0 is additive-only. All 1.x exports, props, events, options, and
+`vd-chart-*` DOM classes are unchanged; an invalid `type` still falls back to
+`BarChart`; and the published dist filenames are purely additive —
+`dist/core.*` and `dist/vue.*` join the existing `dist/index.*` and
+`dist/vd3-charts.css`. Consumers on 1.x upgrade by changing the version
+number only.
 
 ## 1.2.1 — 2026-11-29
 
