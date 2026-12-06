@@ -37,62 +37,47 @@ export function markIdentity(context) {
   return ['idx', context.index];
 }
 
-export function attachTooltip(instance, mark, options, context, fallback) {
+/** The stable `data-vd-mark-key` for a mark context (series + identity). */
+export function markKeyOf(context) {
   // Stable data ids are preferred; category/x and series identify ordinary rows.
-  mark.setAttribute(
-    'data-vd-mark-key',
-    JSON.stringify([context.seriesName ?? context.seriesIndex ?? '', markIdentity(context)]),
-  );
-  const tooltip = options.tooltip;
-  if (tooltip === false) return;
-
-  const getContent = () => {
-    if (typeof tooltip === 'function') {
-      // Backward-compatible: the raw datum is the first arg (as before); the
-      // typed context (x/y/value/label/index/seriesIndex/seriesName) is second.
-      const result = tooltip(context.datum, context);
-      return result === false ? null : result;
-    }
-    if (typeof tooltip === 'string') return tooltip;
-    return fallback;
-  };
-
-  const show = (event) => {
-    const content = getContent();
-    if (content == null || content === '') return;
-    instance.showTooltip(content, event);
-  };
-  const hide = () => instance.hideTooltip();
-  mark.addEventListener('pointerenter', show);
-  mark.addEventListener('pointermove', show);
-  mark.addEventListener('pointerleave', (event) => {
-    if (event.pointerType === 'touch') return;
-    hide();
-  });
-  mark.addEventListener('focus', show);
-  mark.addEventListener('blur', hide);
-  mark.addEventListener('pointerup', (event) => {
-    if (event.pointerType === 'touch') {
-      const content = getContent();
-      if (content == null || content === '') return;
-      instance.toggleTouchTooltip(mark, content, event);
-    }
-  });
-  mark.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') hide();
-  });
+  return JSON.stringify([context.seriesName ?? context.seriesIndex ?? '', markIdentity(context)]);
 }
 
+/**
+ * Resolve the tooltip content for a mark context under the current options.
+ * Backward-compatible: a function tooltip receives the raw datum first and the
+ * typed context second; `false` return suppresses; a string is literal;
+ * otherwise the mark's fallback text is used.
+ */
+export function resolveTooltipContent(options, context, fallback) {
+  const tooltip = options?.tooltip;
+  if (tooltip === false) return null;
+  if (typeof tooltip === 'function') {
+    const result = tooltip(context.datum, context);
+    return result === false ? null : result;
+  }
+  if (typeof tooltip === 'string') return tooltip;
+  return fallback;
+}
+
+/**
+ * Tag a mark with its stable key and stash its tooltip context. Since the
+ * v2-performance change, event handling is DELEGATED to the marks group (see
+ * `attachDelegatedMarkEvents`) — this function attaches no listeners, so a
+ * 100k-mark chart adds zero per-mark listeners.
+ */
+export function attachTooltip(instance, mark, options, context, fallback) {
+  mark.setAttribute('data-vd-mark-key', markKeyOf(context));
+  mark.__vdTip = { context, fallback };
+}
+
+/** Stash the click handler on the mark for the delegated group listeners. */
 export function attachClick(mark, callback, datum, index) {
-  if (typeof callback !== 'function') return;
-  const fire = (event) => callback({ event, datum, index });
-  mark.addEventListener('click', fire);
-  mark.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      fire(event);
-    }
-  });
+  if (typeof callback !== 'function') {
+    mark.__vdClick = null;
+    return;
+  }
+  mark.__vdClick = { handler: callback, datum, index };
 }
 
 export function makeInteractive(mark, hasClick, hasTooltip) {
@@ -102,6 +87,231 @@ export function makeInteractive(mark, hasClick, hasTooltip) {
     mark.setAttribute('focusable', 'true');
   }
 }
+
+// ---------------------------------------------------------------------------
+// v2 performance: keyed mark updates + delegated mark events
+// ---------------------------------------------------------------------------
+
+/** Plain-object copy of an element's attributes, preserving order. */
+function attrsFromEl(el) {
+  const attrs = {};
+  for (const attr of Array.from(el.attributes)) attrs[attr.name] = attr.value;
+  return attrs;
+}
+
+/**
+ * Copy `fresh`'s attributes onto `old` in place. Returns `false` when the
+ * attribute NAME SETS differ (the caller then falls back to the fresh node), so
+ * a reused node always serializes byte-identically to a full rebuild.
+ */
+function syncMarkAttrs(oldEl, freshEl) {
+  const freshAttrs = freshEl.attributes;
+  const oldAttrs = oldEl.attributes;
+  if (freshAttrs.length !== oldAttrs.length) return false;
+  for (let i = 0; i < freshAttrs.length; i += 1) {
+    if (!oldEl.hasAttribute(freshAttrs[i].name)) return false;
+  }
+  for (let i = 0; i < freshAttrs.length; i += 1) {
+    const attr = freshAttrs[i];
+    if (oldEl.getAttribute(attr.name) !== attr.value) oldEl.setAttribute(attr.name, attr.value);
+  }
+  return true;
+}
+
+/**
+ * Snapshot the current keyed marks into `instance.__markStash` (key -> element)
+ * before a re-render wipes the DOM, so `appendMark` can reuse them.
+ */
+export function harvestMarkStash(instance) {
+  const stash = new Map();
+  const target = instance?.target;
+  if (target && typeof target.querySelectorAll === 'function') {
+    target.querySelectorAll('[data-vd-mark-key]').forEach((el) => {
+      const key = el.getAttribute('data-vd-mark-key');
+      if (key != null && !stash.has(key)) stash.set(key, el);
+    });
+  }
+  instance.__markStash = stash;
+  return stash;
+}
+
+/**
+ * Create (or reuse) a mark and append it to the marks group.
+ *
+ * - `tagOrEl`: tag name + `attrs` object (the core's call sites), or an
+ *   already-created element (the plugin types' shared `addMark`).
+ * - `context`: tooltip/mark context; `null` for decorative marks (line/area
+ *   paths) which carry no key.
+ * - `click`: `{ handler, datum, index }` or null.
+ * - `hit`: optional `{ x, y, r }` pixel geometry used by the canvas renderer's
+ *   spatial hit index (slices etc.).
+ * - `forceInteractive`: make the mark focusable even without a key (stacked
+ *   area points — 1.x behavior).
+ *
+ * SVG mode reuses the existing node for the same `data-vd-mark-key` when the
+ * attribute set matches, updating attributes in place (byte-identical to a
+ * full rebuild); otherwise it inserts the fresh node and drops the stale one.
+ * Canvas mode (`instance.markMode === 'canvas'`) only records a descriptor —
+ * no SVG element is created at all.
+ */
+export function appendMark(
+  instance,
+  group,
+  tagOrEl,
+  attrs,
+  context,
+  fallback,
+  click,
+  hit,
+  forceInteractive,
+) {
+  const isEl =
+    tagOrEl != null && typeof tagOrEl === 'object' && typeof tagOrEl.tagName === 'string';
+  const tag = isEl ? tagOrEl.tagName.toLowerCase() : String(tagOrEl).toLowerCase();
+  const attrObj = attrs || (isEl ? attrsFromEl(tagOrEl) : {});
+  const hasClick = Boolean(click && typeof click.handler === 'function');
+  const hasTooltip = instance?.options?.tooltip !== false;
+
+  if (instance?.markMode === 'canvas') {
+    const descriptor = {
+      tag,
+      attrs: { ...attrObj },
+      key: context ? markKeyOf(context) : null,
+      context: context || null,
+      fallback: fallback ?? null,
+      click: hasClick ? click : null,
+      hit: hit || null,
+      interactive: Boolean(forceInteractive) || hasClick || hasTooltip,
+    };
+    if (!instance.__markDescriptors) instance.__markDescriptors = [];
+    instance.__markDescriptors.push(descriptor);
+    return descriptor;
+  }
+
+  const el = isEl ? tagOrEl : svgEl(tag, attrObj);
+  if (context || forceInteractive) {
+    makeInteractive(el, hasClick, hasTooltip);
+  }
+  if (context) {
+    attachTooltip(instance, el, instance.options, context, fallback);
+    if (hasClick) {
+      attachClick(el, click.handler, click.datum ?? context.datum, click.index ?? context.index);
+    }
+  }
+  const key = context ? el.getAttribute('data-vd-mark-key') : null;
+  const stash = instance?.__markStash;
+  if (key && stash) {
+    const old = stash.get(key);
+    if (old && old.tagName.toLowerCase() === tag && syncMarkAttrs(old, el)) {
+      old.__vdTip = el.__vdTip;
+      old.__vdClick = el.__vdClick;
+      stash.delete(key);
+      append(group, old);
+      return old;
+    }
+  }
+  append(group, el);
+  return el;
+}
+
+const DELEGATED_EVENT_TYPES = [
+  'pointerover',
+  'pointerenter',
+  'pointermove',
+  'pointerout',
+  'pointerleave',
+  'pointerup',
+  'focusin',
+  'focus',
+  'focusout',
+  'blur',
+  'click',
+  'keydown',
+];
+
+/**
+ * Attach ONE listener set for all mark interactions on the marks group.
+ * Marks are resolved from the event target via
+ * `closest('[data-vd-mark-key]')`; each mark only carries its key plus the
+ * stashed `__vdTip` / `__vdClick` payloads (set by `attachTooltip` /
+ * `attachClick`), so N marks cost 12 listeners total instead of 7×N.
+ * `focus`/`blur` are captured (they do not bubble) alongside their bubbling
+ * `focusin`/`focusout` counterparts; `pointerenter`/`pointerleave` are paired
+ * with the bubbling `pointerover`/`pointerout`.
+ */
+export function attachDelegatedMarkEvents(instance, markGroup) {
+  if (!markGroup || markGroup.__vdDelegated) return;
+  markGroup.__vdDelegated = true;
+
+  const resolveMark = (event) => {
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function') return null;
+    const mark = target.closest('[data-vd-mark-key]');
+    return mark && markGroup.contains(mark) ? mark : null;
+  };
+  const contentFor = (mark) =>
+    resolveTooltipContent(instance.options, mark.__vdTip.context, mark.__vdTip.fallback);
+  const showFor = (event) => {
+    const mark = resolveMark(event);
+    if (!mark || !mark.__vdTip) return;
+    const content = contentFor(mark);
+    if (content == null || content === '') return;
+    instance.showTooltip(content, event);
+  };
+  const hideFor = (event) => {
+    const mark = resolveMark(event);
+    if (!mark) return;
+    if (
+      (event.type === 'pointerout' || event.type === 'pointerleave') &&
+      event.pointerType === 'touch'
+    ) {
+      return;
+    }
+    if (event.relatedTarget && mark.contains(event.relatedTarget)) return;
+    instance.hideTooltip();
+  };
+
+  markGroup.addEventListener('pointerover', showFor);
+  markGroup.addEventListener('pointerenter', showFor);
+  markGroup.addEventListener('pointermove', showFor);
+  markGroup.addEventListener('pointerout', hideFor);
+  markGroup.addEventListener('pointerleave', hideFor);
+  markGroup.addEventListener('pointerup', (event) => {
+    const mark = resolveMark(event);
+    if (!mark || !mark.__vdTip || event.pointerType !== 'touch') return;
+    const content = contentFor(mark);
+    if (content == null || content === '') return;
+    instance.toggleTouchTooltip(mark, content, event);
+  });
+  markGroup.addEventListener('focusin', showFor);
+  markGroup.addEventListener('focus', showFor, true);
+  markGroup.addEventListener('focusout', hideFor);
+  markGroup.addEventListener('blur', hideFor, true);
+  markGroup.addEventListener('click', (event) => {
+    const mark = resolveMark(event);
+    const click = mark && mark.__vdClick;
+    if (!mark || !click) return;
+    click.handler({ event, datum: click.datum, index: click.index });
+  });
+  markGroup.addEventListener('keydown', (event) => {
+    const mark = resolveMark(event);
+    if (!mark) return;
+    if (event.key === 'Escape') {
+      instance.hideTooltip();
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      const click = mark.__vdClick;
+      if (click) {
+        event.preventDefault();
+        click.handler({ event, datum: click.datum, index: click.index });
+      }
+    }
+  });
+}
+
+/** Event types the delegated marks-group listeners use (exposed for tests). */
+export { DELEGATED_EVENT_TYPES };
 
 export function setupKeyboardNavigation(svg, markGroup) {
   const getMarks = () =>
@@ -160,12 +370,45 @@ export function setupKeyboardNavigation(svg, markGroup) {
   });
 }
 
+/**
+ * Max rendered table rows (default 1000). The sr-only data table is an
+ * accessibility fallback — beyond this many rows it stops being useful to
+ * assistive tech and dominates render time on huge datasets, so the DOM table
+ * is capped (the full data stays available via `instance.toCSV()` /
+ * `lastTable`). `dataTableMaxRows: false`/0 disables the cap.
+ */
+export const DEFAULT_DATA_TABLE_MAX_ROWS = 1000;
+
+/** Resolved table row cap (`dataTableMaxRows`, default 1000; 0/false = unlimited). */
+export function tableRowCap(options) {
+  const max = options?.dataTableMaxRows;
+  if (max === 0 || max === false) return Infinity;
+  return isFiniteNumber(max) && max > 0 ? Math.floor(max) : DEFAULT_DATA_TABLE_MAX_ROWS;
+}
+
+/**
+ * Cap a row list BEFORE any per-cell formatting — building/formatting 100k
+ * table rows dominates render time even when only the first `cap` rows are
+ * rendered (the sr-only table is an a11y fallback, not a data dump; the full
+ * data stays available via `options.data` and tooltips).
+ */
+export function capTableRows(options, rows) {
+  const cap = tableRowCap(options);
+  return rows.length > cap ? rows.slice(0, cap) : rows;
+}
+
 export function renderDataTable(instance, tableData) {
   const { target, options } = instance;
   // Stash for `instance.toCSV()` even when the table is not rendered.
   instance.lastTable = tableData;
   if (options.dataTable === false) return;
   if (!tableData || !tableData.rows || (!tableData.rows.length && !tableData.allowEmpty)) return;
+
+  let rows = tableData.rows;
+  const maxRows = options.dataTableMaxRows;
+  if (isFiniteNumber(maxRows) && maxRows > 0 && rows.length > maxRows) {
+    rows = rows.slice(0, Math.floor(maxRows));
+  }
 
   const table = document.createElement('table');
   table.className = 'vd-chart-data-table';
@@ -192,7 +435,7 @@ export function renderDataTable(instance, tableData) {
   }
 
   const tbody = document.createElement('tbody');
-  tableData.rows.forEach((row) => {
+  rows.forEach((row) => {
     const tr = document.createElement('tr');
     row.forEach((cell, idx) => {
       const el = idx === 0 ? document.createElement('th') : document.createElement('td');

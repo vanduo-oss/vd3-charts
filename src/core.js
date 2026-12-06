@@ -19,10 +19,11 @@ import { TAU, arcPath, areaPath, linePath, polarPoint, stackedAreaPath } from '.
 import { createFormatter, formatCategory } from './format.js';
 import { computeStack, stackKeyOf } from './stacking.js';
 import {
-  attachClick,
-  attachTooltip,
+  appendMark,
+  attachDelegatedMarkEvents,
   buildSeriesList,
   buildYScales,
+  capTableRows,
   colorForRow,
   createSvgShell,
   dataLabelConfig,
@@ -30,10 +31,11 @@ import {
   drawCartesianAxes,
   drawDataLabel,
   getColorScale,
+  harvestMarkStash,
   inferXScale,
   isCssColorString,
-  makeInteractive,
   mapX,
+  markKeyOf,
   renderCartesianLegend,
   renderDataTable,
   renderEmpty,
@@ -45,10 +47,19 @@ import {
   viewBounds,
   yInfoForSeries,
 } from './chrome.js';
+import { decimatePoints, lttbIndices, resolveDecimationThreshold } from './decimate.js';
 import { setupInteractions } from './interaction.js';
 import { animationConfig, applyMarkAnimations, captureMarkRects } from './animate.js';
 import { chartToCSV, chartToPNG, chartToSVG } from './export.js';
 import { registerPluginChartTypes } from './types/index.js';
+
+export {
+  DEFAULT_DECIMATION_THRESHOLD,
+  decimatePoints,
+  lttb,
+  lttbIndices,
+  resolveDecimationThreshold,
+} from './decimate.js';
 
 export {
   CHART_LIFECYCLE_HOOKS,
@@ -92,6 +103,9 @@ export {
 } from './format.js';
 
 export const VD_CHARTS_VERSION = '1.2.1';
+
+/** Default mark count above which `renderer: 'auto'` switches to canvas. */
+export const DEFAULT_AUTO_THRESHOLD = 2000;
 
 // ---------------------------------------------------------------------------
 // Built-in renderers (bar / line / area / scatter / donut / pie)
@@ -199,23 +213,22 @@ function renderBarChart(instance) {
     const rectY = Math.min(y, baseline);
     const rectHeight = Math.max(1, Math.abs(baseline - y));
     const fill = colorForRow(color, row, theme);
-    const rect = svgEl('rect', {
-      class: 'vd-chart-bar',
-      x,
-      y: rectY,
-      width: xScale.bandwidth(),
-      height: rectHeight,
-      rx: 3,
-      fill,
-      role: 'graphics-symbol',
-      'aria-roledescription': 'bar',
-      'aria-label': `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
-    });
-    makeInteractive(rect, typeof options.onBarClick === 'function', options.tooltip !== false);
-    attachTooltip(
+    appendMark(
       instance,
-      rect,
-      options,
+      markGroup,
+      'rect',
+      {
+        class: 'vd-chart-bar',
+        x,
+        y: rectY,
+        width: xScale.bandwidth(),
+        height: rectHeight,
+        rx: 3,
+        fill,
+        role: 'graphics-symbol',
+        'aria-roledescription': 'bar',
+        'aria-label': `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
+      },
       {
         datum: row.raw,
         x: row.x,
@@ -225,8 +238,8 @@ function renderBarChart(instance) {
         index: row.index,
       },
       `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
+      { handler: options.onBarClick, datum: row.raw, index: row.index },
     );
-    attachClick(rect, options.onBarClick, row.raw, row.index);
     if (labels)
       drawDataLabel(
         svg,
@@ -238,14 +251,13 @@ function renderBarChart(instance) {
         'middle',
         fmt,
       );
-    append(markGroup, rect);
   });
 
   setupKeyboardNavigation(svg, markGroup);
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: [options.xAxis?.label || 'Category', options.yAxis?.label || 'Value'],
-    rows: rows.map((r) => [formatCategory(r.x), fmt.number(r.y)]),
+    rows: capTableRows(options, rows).map((r) => [formatCategory(r.x), fmt.number(r.y)]),
   });
 
   if (options.legend && color && color.scale) {
@@ -388,44 +400,38 @@ function renderMultiBarChart(instance) {
         const rectY = Math.min(y0, y1);
         const rectHeight = Math.max(1, Math.abs(y1 - y0));
         const fill = seriesColor(series, theme);
-        const rect = svgEl('rect', {
-          class: 'vd-chart-bar vd-chart-bar-stacked',
-          x: groupX,
-          y: rectY,
-          width: bw,
-          height: rectHeight,
-          rx: 3,
-          fill,
-          role: 'graphics-symbol',
-          'aria-roledescription': 'bar',
-          'aria-label': `${series.name} — ${formatCategory(cat)}: ${fmt.number(seg.value)}`,
-        });
-        makeInteractive(rect, typeof options.onBarClick === 'function', options.tooltip !== false);
-        attachTooltip(
+        const matchRow = series.rows.find((r) => String(r.x) === cat);
+        appendMark(
           instance,
-          rect,
-          options,
+          markGroup,
+          'rect',
           {
-            datum: series.rows.find((r) => String(r.x) === cat)?.raw,
+            class: 'vd-chart-bar vd-chart-bar-stacked',
+            x: groupX,
+            y: rectY,
+            width: bw,
+            height: rectHeight,
+            rx: 3,
+            fill,
+            role: 'graphics-symbol',
+            'aria-roledescription': 'bar',
+            'aria-label': `${series.name} — ${formatCategory(cat)}: ${fmt.number(seg.value)}`,
+          },
+          {
+            datum: matchRow?.raw,
             x: cat,
             y: seg.value,
             value: seg.value,
             label: cat,
-            index: series.rows.find((r) => String(r.x) === cat)?.index,
+            index: matchRow?.index,
             seriesIndex: series.seriesIndex,
             seriesName: series.name,
           },
           `${series.name} — ${formatCategory(cat)}: ${fmt.number(seg.value)}`,
-        );
-        attachClick(
-          rect,
-          options.onBarClick,
-          series.rows.find((r) => String(r.x) === cat)?.raw,
-          series.rows.find((r) => String(r.x) === cat)?.index,
+          { handler: options.onBarClick, datum: matchRow?.raw, index: matchRow?.index },
         );
         if (labels)
           drawDataLabel(svg, groupX + bw / 2, rectY - 4, seg.value, labels, theme, 'middle', fmt);
-        append(markGroup, rect);
       });
     });
   } else {
@@ -441,23 +447,22 @@ function renderMultiBarChart(instance) {
         if (![groupX, offset, y, baseline].every(isFiniteNumber)) return;
         const rectY = Math.min(y, baseline);
         const rectHeight = Math.max(1, Math.abs(baseline - y));
-        const rect = svgEl('rect', {
-          class: 'vd-chart-bar',
-          x: groupX + offset,
-          y: rectY,
-          width: innerScale.bandwidth(),
-          height: rectHeight,
-          rx: 3,
-          fill,
-          role: 'graphics-symbol',
-          'aria-roledescription': 'bar',
-          'aria-label': `${series.name} — ${formatCategory(row.x)}: ${fmt.number(row.y)}`,
-        });
-        makeInteractive(rect, typeof options.onBarClick === 'function', options.tooltip !== false);
-        attachTooltip(
+        appendMark(
           instance,
-          rect,
-          options,
+          markGroup,
+          'rect',
+          {
+            class: 'vd-chart-bar',
+            x: groupX + offset,
+            y: rectY,
+            width: innerScale.bandwidth(),
+            height: rectHeight,
+            rx: 3,
+            fill,
+            role: 'graphics-symbol',
+            'aria-roledescription': 'bar',
+            'aria-label': `${series.name} — ${formatCategory(row.x)}: ${fmt.number(row.y)}`,
+          },
           {
             datum: row.raw,
             x: row.x,
@@ -469,8 +474,8 @@ function renderMultiBarChart(instance) {
             seriesName: series.name,
           },
           `${series.name} — ${formatCategory(row.x)}: ${fmt.number(row.y)}`,
+          { handler: options.onBarClick, datum: row.raw, index: row.index },
         );
-        attachClick(rect, options.onBarClick, row.raw, row.index);
         if (labels)
           drawDataLabel(
             svg,
@@ -482,13 +487,12 @@ function renderMultiBarChart(instance) {
             'middle',
             fmt,
           );
-        append(markGroup, rect);
       });
     });
   }
 
   setupKeyboardNavigation(svg, markGroup);
-  const tableRows = categories.map((cat) => {
+  const tableRows = capTableRows(options, categories).map((cat) => {
     const rowCells = [cat];
     seriesList.forEach((s) => {
       const match = s.rows.find((r) => String(r.x) === cat);
@@ -587,65 +591,61 @@ function renderLineLikeChart(instance, mode) {
     }),
   );
 
+  // LTTB decimation (v2 performance): above `decimation.threshold` in-view
+  // points the drawn path/point marks use the decimated subset, while the data
+  // table, crosshair and hit-testing keep the original points (tooltip/click
+  // map back to the nearest original point). Below the threshold — or with
+  // `decimation: false` — `drawnPoints === points`, so 1.x output is identical.
+  const drawnPoints = decimatePoints(points, options.decimation);
+
   if (mode === 'area' && options.fill !== false) {
     const baseline = yScale(Math.min(Math.max(0, yDomain[0]), yDomain[1]));
-    append(
-      markGroup,
-      svgEl('path', {
-        class: 'vd-chart-area-path',
-        d: areaPath(points, baseline, curve, options.connectNulls !== false),
-        fill: typeof options.fill === 'string' ? options.fill : color,
-        opacity: options.fillOpacity ?? 0.18,
-        stroke: 'none',
-      }),
-    );
+    appendMark(instance, markGroup, 'path', {
+      class: 'vd-chart-area-path',
+      d: areaPath(drawnPoints, baseline, curve, options.connectNulls !== false),
+      fill: typeof options.fill === 'string' ? options.fill : color,
+      opacity: options.fillOpacity ?? 0.18,
+      stroke: 'none',
+    });
   }
 
-  append(
-    markGroup,
-    svgEl('path', {
-      class: 'vd-chart-line-path',
-      d: linePath(points, curve, options.connectNulls !== false),
-      fill: 'none',
-      stroke: color,
-      'stroke-width': options.strokeWidth || 2,
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-      ...(options.points === false
-        ? {
-            role: 'graphics-symbol',
-            'aria-roledescription': `${mode} series`,
-            'aria-label': options.title || options.ariaLabel || `${mode} series`,
-          }
-        : {}),
-    }),
-  );
+  appendMark(instance, markGroup, 'path', {
+    class: 'vd-chart-line-path',
+    d: linePath(drawnPoints, curve, options.connectNulls !== false),
+    fill: 'none',
+    stroke: color,
+    'stroke-width': options.strokeWidth || 2,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    ...(options.points === false
+      ? {
+          role: 'graphics-symbol',
+          'aria-roledescription': `${mode} series`,
+          'aria-label': options.title || options.ariaLabel || `${mode} series`,
+        }
+      : {}),
+  });
 
   if (options.points !== false) {
-    points.forEach((point) => {
+    drawnPoints.forEach((point) => {
       if (!isFiniteNumber(point.y)) return;
       const pointStroke = pointColorScale ? colorForRow(pointColorScale, point, theme) : color;
-      const circle = svgEl('circle', {
-        class: 'vd-chart-point',
-        cx: point.x,
-        cy: point.y,
-        r: options.pointRadius || 3.5,
-        fill: options.pointFill || theme.backgroundColor,
-        stroke: pointStroke,
-        'stroke-width': 2,
-        role: 'graphics-symbol',
-        'aria-roledescription': 'data point',
-        'aria-label': `${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
-      });
-      makeInteractive(
-        circle,
-        typeof options.onPointClick === 'function',
-        options.tooltip !== false,
-      );
-      attachTooltip(
+      appendMark(
         instance,
-        circle,
-        options,
+        markGroup,
+        'circle',
+        {
+          class: 'vd-chart-point',
+          cx: point.x,
+          cy: point.y,
+          r: options.pointRadius || 3.5,
+          fill: options.pointFill || theme.backgroundColor,
+          stroke: pointStroke,
+          'stroke-width': 2,
+          role: 'graphics-symbol',
+          'aria-roledescription': 'data point',
+          'aria-label': `${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
+        },
         {
           datum: point.raw,
           x: point.xValue,
@@ -654,14 +654,14 @@ function renderLineLikeChart(instance, mode) {
           index: point.index,
         },
         `${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
+        { handler: options.onPointClick, datum: point.raw, index: point.index },
+        { x: point.x, y: point.y, r: options.pointRadius || 3.5 },
       );
-      attachClick(circle, options.onPointClick, point.raw, point.index);
-      append(markGroup, circle);
     });
   }
 
   if (labels) {
-    points.forEach((point) => {
+    drawnPoints.forEach((point) => {
       if (isFiniteNumber(point.y)) {
         drawDataLabel(svg, point.x, point.y - 8, point.yValue, labels, theme, 'middle', fmt);
       }
@@ -672,23 +672,27 @@ function renderLineLikeChart(instance, mode) {
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: [options.xAxis?.label || 'X', options.yAxis?.label || 'Y'],
-    rows: points
-      .filter((p) => isFiniteNumber(p.y))
-      .map((p) => [formatCategory(p.xValue), fmt.number(p.yValue)]),
+    rows: capTableRows(
+      options,
+      points.filter((p) => isFiniteNumber(p.y)),
+    ).map((p) => [formatCategory(p.xValue), fmt.number(p.yValue)]),
   });
 
   stashInteractionScales(instance, xInfo, yScales, plot);
+  // Original (undecimated) points for hit-testing / canvas spatial index —
+  // tooltip and click map back to these nearest original points.
+  instance.seriesPoints = [
+    {
+      name: options.name || 'Series 1',
+      color,
+      points: points.filter((p) => isFiniteNumber(p.x) && isFiniteNumber(p.y)),
+    },
+  ];
   if (options.crosshair) {
     instance.crosshairData = {
       plot,
       xInfo,
-      series: [
-        {
-          name: options.name || 'Series 1',
-          color,
-          points: points.filter((p) => isFiniteNumber(p.y)),
-        },
-      ],
+      series: instance.seriesPoints,
     };
   }
 }
@@ -810,46 +814,111 @@ function renderMultiLineChart(instance, mode) {
       }))
       .filter((point) => isFiniteNumber(point.x) && (keepGaps || isFiniteNumber(point.y)));
 
+    // LTTB decimation (v2 performance) — see renderLineLikeChart. The drawn
+    // path/point marks use the decimated subset; the table, crosshair and hit
+    // index keep the original points.
+    const drawnPoints = decimatePoints(points, options.decimation);
+
     if (stack) {
-      // Stacked area: cumulative baseline per x across series.
-      const lowerPoints = [];
-      const upperPoints = [];
+      // Stacked area: cumulative baseline per x across series. Decimate
+      // upper/lower jointly (same selected indices) so they stay aligned.
+      const upperAll = [];
+      const lowerAll = [];
       unionX.forEach((xVal) => {
         const seg = stackInfo.segments.get(String(xVal))?.get(series.seriesIndex);
         const v = seg ? seg.value : 0;
         const base = seg ? seg.base : 0;
         const px = mapX(xInfo, xVal);
-        lowerPoints.push({ x: px, y: yScale(base) });
-        upperPoints.push({ x: px, y: yScale(base + v) });
+        lowerAll.push({ x: px, y: yScale(base) });
+        upperAll.push({ x: px, y: yScale(base + v) });
       });
+      const stackThreshold = resolveDecimationThreshold(options.decimation);
+      const keep =
+        stackThreshold &&
+        upperAll.length > stackThreshold &&
+        upperAll.every((p) => isFiniteNumber(p.x) && isFiniteNumber(p.y))
+          ? lttbIndices(upperAll, stackThreshold)
+          : null;
+      const upperPoints = keep ? keep.map((i) => upperAll[i]) : upperAll;
+      const lowerPoints = keep ? keep.map((i) => lowerAll[i]) : lowerAll;
       if (mode === 'area' && options.fill !== false) {
-        append(
-          markGroup,
-          svgEl('path', {
-            class: 'vd-chart-area-path vd-chart-area-stacked',
-            d: stackedAreaPath(upperPoints, lowerPoints, curve),
-            fill: typeof options.fill === 'string' ? options.fill : series.color || stroke,
-            opacity: options.fillOpacity ?? 0.18,
-            stroke: 'none',
-          }),
-        );
+        appendMark(instance, markGroup, 'path', {
+          class: 'vd-chart-area-path vd-chart-area-stacked',
+          d: stackedAreaPath(upperPoints, lowerPoints, curve),
+          fill: typeof options.fill === 'string' ? options.fill : series.color || stroke,
+          opacity: options.fillOpacity ?? 0.18,
+          stroke: 'none',
+        });
       }
-      append(
-        markGroup,
-        svgEl('path', {
-          class: 'vd-chart-line-path',
-          d: linePath(upperPoints, curve, false),
-          fill: 'none',
-          stroke,
-          'stroke-width': options.strokeWidth || 2,
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-        }),
-      );
+      appendMark(instance, markGroup, 'path', {
+        class: 'vd-chart-line-path',
+        d: linePath(upperPoints, curve, false),
+        fill: 'none',
+        stroke,
+        'stroke-width': options.strokeWidth || 2,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      });
       if (options.points !== false) {
         upperPoints.forEach((point, i) => {
           if (!isFiniteNumber(point.y)) return;
-          const circle = svgEl('circle', {
+          appendMark(
+            instance,
+            markGroup,
+            'circle',
+            {
+              class: 'vd-chart-point',
+              cx: point.x,
+              cy: point.y,
+              r: options.pointRadius || 3.5,
+              fill: options.pointFill || theme.backgroundColor,
+              stroke,
+              'stroke-width': 2,
+              role: 'graphics-symbol',
+              'aria-roledescription': 'data point',
+              'aria-label': `${series.name} ${formatCategory(unionX[i])}: ${fmt.number(stackInfo.segments.get(String(unionX[i]))?.get(series.seriesIndex)?.value ?? 0)}`,
+            },
+            null,
+            null,
+            null,
+            { x: point.x, y: point.y, r: options.pointRadius || 3.5 },
+            true,
+          );
+        });
+      }
+      crosshairSeries.push({ name: series.name, color: stroke, points: upperAll });
+      return;
+    }
+
+    if (mode === 'area' && options.fill !== false) {
+      const base = baselineFor(yInfo);
+      appendMark(instance, markGroup, 'path', {
+        class: 'vd-chart-area-path',
+        d: areaPath(drawnPoints, base, curve, options.connectNulls !== false),
+        fill: typeof options.fill === 'string' ? options.fill : series.color || stroke,
+        opacity: options.fillOpacity ?? 0.18,
+        stroke: 'none',
+      });
+    }
+
+    appendMark(instance, markGroup, 'path', {
+      class: 'vd-chart-line-path',
+      d: linePath(drawnPoints, curve, options.connectNulls !== false),
+      fill: 'none',
+      stroke,
+      'stroke-width': options.strokeWidth || 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+
+    if (options.points !== false) {
+      drawnPoints.forEach((point) => {
+        if (!isFiniteNumber(point.y)) return;
+        appendMark(
+          instance,
+          markGroup,
+          'circle',
+          {
             class: 'vd-chart-point',
             cx: point.x,
             cy: point.y,
@@ -859,71 +928,8 @@ function renderMultiLineChart(instance, mode) {
             'stroke-width': 2,
             role: 'graphics-symbol',
             'aria-roledescription': 'data point',
-            'aria-label': `${series.name} ${formatCategory(unionX[i])}: ${fmt.number(stackInfo.segments.get(String(unionX[i]))?.get(series.seriesIndex)?.value ?? 0)}`,
-          });
-          makeInteractive(
-            circle,
-            typeof options.onPointClick === 'function',
-            options.tooltip !== false,
-          );
-          append(markGroup, circle);
-        });
-      }
-      crosshairSeries.push({ name: series.name, color: stroke, points: upperPoints });
-      return;
-    }
-
-    if (mode === 'area' && options.fill !== false) {
-      const base = baselineFor(yInfo);
-      append(
-        markGroup,
-        svgEl('path', {
-          class: 'vd-chart-area-path',
-          d: areaPath(points, base, curve, options.connectNulls !== false),
-          fill: typeof options.fill === 'string' ? options.fill : series.color || stroke,
-          opacity: options.fillOpacity ?? 0.18,
-          stroke: 'none',
-        }),
-      );
-    }
-
-    append(
-      markGroup,
-      svgEl('path', {
-        class: 'vd-chart-line-path',
-        d: linePath(points, curve, options.connectNulls !== false),
-        fill: 'none',
-        stroke,
-        'stroke-width': options.strokeWidth || 2,
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-      }),
-    );
-
-    if (options.points !== false) {
-      points.forEach((point) => {
-        if (!isFiniteNumber(point.y)) return;
-        const circle = svgEl('circle', {
-          class: 'vd-chart-point',
-          cx: point.x,
-          cy: point.y,
-          r: options.pointRadius || 3.5,
-          fill: options.pointFill || theme.backgroundColor,
-          stroke,
-          'stroke-width': 2,
-          role: 'graphics-symbol',
-          'aria-roledescription': 'data point',
-          'aria-label': `${series.name} ${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
-        });
-        makeInteractive(
-          circle,
-          typeof options.onPointClick === 'function',
-          options.tooltip !== false,
-        );
-        attachTooltip(
-          instance,
-          circle,
-          options,
+            'aria-label': `${series.name} ${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
+          },
           {
             datum: point.raw,
             x: point.xValue,
@@ -934,14 +940,14 @@ function renderMultiLineChart(instance, mode) {
             seriesName: series.name,
           },
           `${series.name} — ${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
+          { handler: options.onPointClick, datum: point.raw, index: point.index },
+          { x: point.x, y: point.y, r: options.pointRadius || 3.5 },
         );
-        attachClick(circle, options.onPointClick, point.raw, point.index);
-        append(markGroup, circle);
       });
     }
 
     if (labels) {
-      points.forEach((point) => {
+      drawnPoints.forEach((point) => {
         if (isFiniteNumber(point.y)) {
           drawDataLabel(svg, point.x, point.y - 8, point.yValue, labels, theme, 'middle', fmt);
         }
@@ -954,6 +960,8 @@ function renderMultiLineChart(instance, mode) {
       points: points.filter((p) => isFiniteNumber(p.y)),
     });
   });
+
+  instance.seriesPoints = crosshairSeries;
 
   setupKeyboardNavigation(svg, markGroup);
   // Match table cells by the same normalized x used for the scale, so
@@ -969,7 +977,7 @@ function renderMultiLineChart(instance, mode) {
     for (const row of s.rows) byX.set(xKey(row.x), row.y);
     return byX;
   });
-  const tableRows = [...uniqueX.entries()].map(([key, xVal]) => {
+  const tableRows = capTableRows(options, [...uniqueX.entries()]).map(([key, xVal]) => {
     const rowCells = [formatCategory(xVal)];
     seriesValues.forEach((byX) => {
       const y = byX.get(key);
@@ -1056,43 +1064,50 @@ function renderScatterChart(instance) {
     const cx = mapX(xInfo, row.x);
     const cy = yScale(row.y);
     if (!isFiniteNumber(cx) || !isFiniteNumber(cy)) return;
-    const fill = options.pointFill || colorForRow(color, row, theme);
-    const circle = svgEl('circle', {
-      class: 'vd-chart-scatter-point',
-      cx,
-      cy,
-      r: options.pointRadius || 4,
-      fill,
-      opacity: options.pointOpacity ?? 0.88,
-      role: 'graphics-symbol',
-      'aria-roledescription': 'data point',
-      'aria-label': `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
-    });
-    makeInteractive(circle, typeof options.onPointClick === 'function', options.tooltip !== false);
-    attachTooltip(
-      instance,
-      circle,
-      options,
-      {
-        datum: row.raw,
-        x: row.x,
-        y: row.y,
-        value: row.y,
-        index: row.index,
-      },
-      `${formatCategory(row.x)}: ${fmt.number(row.y)}`,
-    );
-    attachClick(circle, options.onPointClick, row.raw, row.index);
-    if (labels) drawDataLabel(svg, cx, cy - 8, row.y, labels, theme, 'middle', fmt);
-    append(markGroup, circle);
     points.push({ raw: row.raw, index: row.index, xValue: row.x, yValue: row.y, x: cx, y: cy });
+  });
+  // LTTB decimation (v2 performance): above the threshold the drawn point
+  // marks are the decimated subset; the data table and hit index keep all
+  // original points (each decimated point IS an original point, so tooltips
+  // map back exactly).
+  const drawnPoints = decimatePoints(points, options.decimation);
+  drawnPoints.forEach((point) => {
+    const fill = options.pointFill || colorForRow(color, point, theme);
+    appendMark(
+      instance,
+      markGroup,
+      'circle',
+      {
+        class: 'vd-chart-scatter-point',
+        cx: point.x,
+        cy: point.y,
+        r: options.pointRadius || 4,
+        fill,
+        opacity: options.pointOpacity ?? 0.88,
+        role: 'graphics-symbol',
+        'aria-roledescription': 'data point',
+        'aria-label': `${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
+      },
+      {
+        datum: point.raw,
+        x: point.xValue,
+        y: point.yValue,
+        value: point.yValue,
+        index: point.index,
+      },
+      `${formatCategory(point.xValue)}: ${fmt.number(point.yValue)}`,
+      { handler: options.onPointClick, datum: point.raw, index: point.index },
+      { x: point.x, y: point.y, r: options.pointRadius || 4 },
+    );
+    if (labels)
+      drawDataLabel(svg, point.x, point.y - 8, point.yValue, labels, theme, 'middle', fmt);
   });
 
   setupKeyboardNavigation(svg, markGroup);
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: [options.xAxis?.label || 'X', options.yAxis?.label || 'Y'],
-    rows: rows.map((r) => [formatCategory(r.x), fmt.number(r.y)]),
+    rows: capTableRows(options, rows).map((r) => [formatCategory(r.x), fmt.number(r.y)]),
   });
 
   if (options.legend && color && color.scale) {
@@ -1107,11 +1122,12 @@ function renderScatterChart(instance) {
   }
 
   stashInteractionScales(instance, xInfo, yScales, plot);
+  instance.seriesPoints = [{ name: options.name || 'Series 1', color: theme.colors[0], points }];
   if (options.crosshair) {
     instance.crosshairData = {
       plot,
       xInfo,
-      series: [{ name: options.name || 'Series 1', color: theme.colors[0], points }],
+      series: instance.seriesPoints,
     };
   }
 }
@@ -1179,21 +1195,22 @@ function renderDonutChart(instance) {
     const start = cursor;
     const end = cursor + angle;
     cursor = end;
-    const path = svgEl('path', {
-      class: 'vd-chart-slice',
-      d: arcPath(cx, cy, outerRadius, innerRadius, start, end),
-      fill: resolveSliceColor(row),
-      stroke: theme.backgroundColor,
-      'stroke-width': 2,
-      role: 'graphics-symbol',
-      'aria-roledescription': 'slice',
-      'aria-label': `${formatCategory(row.label)}: ${fmt.number(row.value)}`,
-    });
-    makeInteractive(path, typeof options.onSliceClick === 'function', options.tooltip !== false);
-    attachTooltip(
+    const mid = (start + end) / 2;
+    const hitPoint = polarPoint(cx, cy, (innerRadius + outerRadius) / 2, mid);
+    appendMark(
       instance,
-      path,
-      options,
+      markGroup,
+      'path',
+      {
+        class: 'vd-chart-slice',
+        d: arcPath(cx, cy, outerRadius, innerRadius, start, end),
+        fill: resolveSliceColor(row),
+        stroke: theme.backgroundColor,
+        'stroke-width': 2,
+        role: 'graphics-symbol',
+        'aria-roledescription': 'slice',
+        'aria-label': `${formatCategory(row.label)}: ${fmt.number(row.value)}`,
+      },
       {
         datum: row.raw,
         label: row.label,
@@ -1202,21 +1219,19 @@ function renderDonutChart(instance) {
         index: row.index,
       },
       `${formatCategory(row.label)}: ${fmt.number(row.value)}`,
+      { handler: options.onSliceClick, datum: row.raw, index: row.index },
+      { x: hitPoint.x, y: hitPoint.y, r: Math.max(6, (outerRadius - innerRadius) / 2) },
     );
-    attachClick(path, options.onSliceClick, row.raw, row.index);
     if (labels) {
-      const mid = (start + end) / 2;
-      const point = polarPoint(cx, cy, (innerRadius + outerRadius) / 2, mid);
-      drawDataLabel(svg, point.x, point.y, row.value, labels, theme);
+      drawDataLabel(svg, hitPoint.x, hitPoint.y, row.value, labels, theme);
     }
-    append(markGroup, path);
   });
 
   setupKeyboardNavigation(svg, markGroup);
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: ['Category', 'Value', 'Percentage'],
-    rows: rows.map((r) => [
+    rows: capTableRows(options, rows).map((r) => [
       formatCategory(r.label),
       fmt.number(r.value),
       total > 0 ? `${Math.round((r.value / total) * 100)}%` : '0%',
@@ -1289,10 +1304,13 @@ class ChartInstance {
     // Active renderer name (`'svg'` default) + the registered renderer object
     // implementing the renderer interface (see src/renderers.js). Unknown
     // names warn and fall back to svg, so `renderer` always names the active one.
-    this.activeRenderer = resolveRenderer(
-      typeof options.renderer === 'string' && options.renderer ? options.renderer : 'svg',
-    );
+    // `renderer: 'auto'` resolves to `'canvas'` when the mark count exceeds
+    // `autoThreshold` (default 2000), else `'svg'` — re-evaluated on update().
+    const requestedRenderer =
+      typeof options.renderer === 'string' && options.renderer ? options.renderer : 'svg';
+    this.activeRenderer = resolveRenderer(requestedRenderer === 'auto' ? 'svg' : requestedRenderer);
     this.renderer = this.activeRenderer.name;
+    if (requestedRenderer === 'auto') this.applyRendererOption();
     this.hooks = createHookEmitter();
     this.marksLayer = null;
     this.lastMarks = [];
@@ -1344,6 +1362,11 @@ class ChartInstance {
    */
   setRenderer(name) {
     if (this.destroyed) return this;
+    if (name === 'auto') {
+      this.options.renderer = 'auto';
+      this.applyRendererOption();
+      return this.render();
+    }
     const next = typeof name === 'string' ? getRenderer(name) : undefined;
     if (!next) {
       console.warn(
@@ -1358,6 +1381,107 @@ class ChartInstance {
     return this.render();
   }
 
+  /**
+   * Approximate mark count used by `renderer: 'auto'`: total data rows across
+   * series (or `data`). Re-evaluated on every render/update, so growing past
+   * `autoThreshold` switches to canvas and shrinking switches back to svg.
+   */
+  estimateMarkCount() {
+    const options = this.options || {};
+    if (Array.isArray(options.series) && options.series.length) {
+      return options.series.reduce(
+        (sum, series) =>
+          sum +
+          (Array.isArray(series?.data)
+            ? series.data.length
+            : Array.isArray(options.data)
+              ? options.data.length
+              : 0),
+        0,
+      );
+    }
+    return Array.isArray(options.data) ? options.data.length : 0;
+  }
+
+  /**
+   * The logical mark list. SVG mode: the `[data-vd-mark-key]` elements.
+   * Canvas mode: the mark descriptors (or, for path-only series, one logical
+   * mark per original data point) — keyboard navigation drives the SVG focus
+   * ring from this list.
+   */
+  getMarks() {
+    if (this.markMode === 'canvas') {
+      const descriptors = (this.__markDescriptors || []).filter((d) => d.key);
+      if (descriptors.length) return descriptors;
+      return (this.seriesPoints || []).flatMap((series) =>
+        series.points.map((point) => {
+          const context = {
+            datum: point.raw,
+            x: point.xValue,
+            y: point.yValue,
+            value: point.yValue,
+            index: point.index,
+            seriesName: series.name,
+          };
+          return {
+            tag: 'circle',
+            attrs: {},
+            key: markKeyOf(context),
+            context,
+            fallback: null,
+            click: null,
+            hit: { x: point.x, y: point.y, r: 6 },
+            interactive: true,
+          };
+        }),
+      );
+    }
+    return Array.from(this.target.querySelectorAll('[data-vd-mark-key]'));
+  }
+
+  /**
+   * Streaming: append rows to `options.data` and re-render with a keyed
+   * (partial) mark update. `maxPoints` (option or per-call) caps the buffer by
+   * dropping from the front (ring buffer). Emits normal `update` semantics.
+   */
+  appendData(rows, opts = {}) {
+    if (this.destroyed) return this;
+    const max = isFiniteNumber(opts.maxPoints) ? opts.maxPoints : this.options.maxPoints;
+    let data = toArray(this.options.data).concat(toArray(rows));
+    if (isFiniteNumber(max) && max > 0 && data.length > max) {
+      data = data.slice(data.length - Math.floor(max));
+    }
+    return this.update({ data }, { skipMaxPoints: true });
+  }
+
+  /**
+   * Streaming: prepend rows (e.g. older history) and re-render. With
+   * `maxPoints` the buffer is capped by dropping from the opposite (trailing)
+   * end.
+   */
+  prependData(rows, opts = {}) {
+    if (this.destroyed) return this;
+    const max = isFiniteNumber(opts.maxPoints) ? opts.maxPoints : this.options.maxPoints;
+    let data = toArray(rows).concat(toArray(this.options.data));
+    if (isFiniteNumber(max) && max > 0 && data.length > max) {
+      data = data.slice(0, Math.floor(max));
+    }
+    return this.update({ data }, { skipMaxPoints: true });
+  }
+
+  /** Enforce the `maxPoints` ring buffer on `options.data` (keep the tail). */
+  applyMaxPoints() {
+    const max = this.options?.maxPoints;
+    if (
+      isFiniteNumber(max) &&
+      max > 0 &&
+      Array.isArray(this.options.data) &&
+      this.options.data.length > Math.floor(max)
+    ) {
+      this.options.data = this.options.data.slice(this.options.data.length - Math.floor(max));
+    }
+  }
+
   /** Delegate pointer hit testing to the active renderer. */
   hitTest(x, y) {
     if (this.destroyed || typeof this.activeRenderer.hitTest !== 'function') return null;
@@ -1366,11 +1490,21 @@ class ChartInstance {
 
   /** Sync `this.renderer` / `this.activeRenderer` from `options.renderer` without rendering. */
   applyRendererOption() {
-    const name =
+    const raw =
       typeof this.options.renderer === 'string' && this.options.renderer
         ? this.options.renderer
         : 'svg';
-    if (name === this.renderer) return;
+    let name = raw;
+    if (raw === 'auto') {
+      // `renderer: 'auto'`: canvas when the mark count exceeds `autoThreshold`
+      // (default 2000), svg otherwise. Re-evaluated on every update/render.
+      const threshold = isFiniteNumber(this.options.autoThreshold)
+        ? this.options.autoThreshold
+        : DEFAULT_AUTO_THRESHOLD;
+      const canvas = getRenderer('canvas');
+      name = canvas && this.estimateMarkCount() > threshold ? 'canvas' : 'svg';
+    }
+    if (name === this.renderer && raw !== 'auto') return;
     const next = getRenderer(name);
     if (!next) {
       console.warn(
@@ -1389,6 +1523,9 @@ class ChartInstance {
     });
     this.interactionScales = null;
     this.crosshairData = null;
+    this.seriesPoints = null;
+    // `renderer: 'auto'` re-evaluates against the current mark count.
+    if (this.options.renderer === 'auto') this.applyRendererOption();
     const animConfig = animationConfig(this);
     const beforeRects = animConfig ? captureMarkRects(this) : null;
     const marks = Array.from(this.target.querySelectorAll('[data-vd-mark-key][tabindex]'));
@@ -1398,19 +1535,34 @@ class ChartInstance {
     const tableHeight = dataTableContribution(this.target);
     this.emit('beforeRender');
     const renderer = this.activeRenderer;
+    // Mark emission mode: the canvas renderer collects descriptors instead of
+    // creating SVG mark nodes (see appendMark).
+    this.markMode = renderer.name === 'canvas' ? 'canvas' : 'svg';
+    this.__markDescriptors = [];
+    const draw = () => {
+      // Snapshot keyed marks before the shell rebuild wipes the DOM so
+      // appendMark can reuse nodes (keyed partial updates).
+      if (this.markMode === 'canvas') this.__markStash = null;
+      else harvestMarkStash(this);
+      renderer.render(this, this.lastMarks);
+    };
     if (typeof renderer.mount === 'function') {
       this.marksLayer = renderer.mount(this, this.marksLayer) ?? this.marksLayer;
     }
-    renderer.render(this, this.lastMarks);
+    draw();
     // The first visible table does not exist when the shell is measured. If
     // its layout contribution changed, render once more so the SVG uses the
     // chart area rather than the full target height. This also covers runtime
     // dataTable mode/row-height changes without an unbounded render loop.
     if (!Number(this.options.height) && dataTableContribution(this.target) !== tableHeight) {
-      renderer.render(this, this.lastMarks);
+      draw();
     }
     this.lastMarks = Array.from(this.target.querySelectorAll('[data-vd-mark-key]'));
     if (!this.marksLayer) this.marksLayer = this.target.querySelector('g.vd-chart-marks');
+    // Event delegation: one listener set on the marks group resolves marks via
+    // data-vd-mark-key (no per-mark listeners).
+    const marksGroup = this.target.querySelector('g.vd-chart-marks');
+    if (marksGroup) attachDelegatedMarkEvents(this, marksGroup);
     if (focusIndex >= 0) {
       const next = Array.from(this.target.querySelectorAll('[data-vd-mark-key][tabindex]'));
       const mark =
@@ -1428,10 +1580,13 @@ class ChartInstance {
     return this;
   }
 
-  update(nextOptions = {}) {
+  update(nextOptions = {}, internal = {}) {
     if (this.destroyed) return this;
     this.emit('beforeUpdate');
     this.options = { ...this.options, ...nextOptions };
+    // `maxPoints` ring buffer: cap `data` (keep the tail) unless the caller
+    // (appendData/prependData) already applied the cap from the correct end.
+    if (!internal.skipMaxPoints) this.applyMaxPoints();
     this.applyRendererOption();
     this.setupResizeObserver();
     // Re-arm theme observation: the target may have been detached (which tears

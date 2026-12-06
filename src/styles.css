@@ -274,3 +274,27 @@
     border-color: var(--vd-border-color, #495057);
   }
 }
+
+/* Canvas marks layer (renderer: 'canvas' | 'auto' above autoThreshold).
+   The canvas paints only marks over the transparent SVG chrome; it never
+   receives pointer events — interaction routes through the svg + hitTest. */
+.vd-chart-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* Keyboard focus ring overlay for canvas mode: an SVG shape drawn over the
+   logically focused mark (keyboard nav drives it from instance.getMarks()). */
+.vd-chart-focus-ring {
+  pointer-events: none;
+}
+
+.vd-chart-focus-ring circle,
+.vd-chart-focus-ring rect {
+  fill: none;
+  stroke: var(--vd-color-primary, #5c7cfa);
+  stroke-width: 2;
+}

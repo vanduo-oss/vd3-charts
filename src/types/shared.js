@@ -12,13 +12,7 @@ import {
   isFiniteNumber,
   toArray,
 } from '../util.js';
-import {
-  attachClick,
-  attachTooltip,
-  makeInteractive,
-  renderDataTable,
-  setupKeyboardNavigation,
-} from '../chrome.js';
+import { appendMark, renderDataTable, setupKeyboardNavigation } from '../chrome.js';
 import { createFormatter } from '../format.js';
 
 /** The standard `.vd-chart-marks` group with WAI-ARIA graphics roles. */
@@ -36,16 +30,22 @@ export function marksGroup(svg, className, roleDescription) {
 /**
  * Make a mark interactive + accessible and append it to the group: tooltip
  * (unless `tooltip: false`), optional click callback, graphics-symbol role.
+ * Routes through `appendMark`, so plugin marks get the same keyed partial
+ * updates, delegated events, and canvas-descriptor behavior as the built-ins.
  */
 export function addMark(instance, group, el, options, context, fallbackText, clickCallback) {
   el.setAttribute('role', 'graphics-symbol');
-  makeInteractive(el, typeof clickCallback === 'function', options.tooltip !== false);
-  attachTooltip(instance, el, options, context, fallbackText);
-  if (typeof clickCallback === 'function') {
-    attachClick(el, clickCallback, context.datum, context.index);
-  }
-  append(group, el);
-  return el;
+  return appendMark(
+    instance,
+    group,
+    el,
+    null,
+    context,
+    fallbackText,
+    typeof clickCallback === 'function'
+      ? { handler: clickCallback, datum: context.datum, index: context.index }
+      : null,
+  );
 }
 
 /** Keyboard navigation + accessible data table — the standard a11y surface. */

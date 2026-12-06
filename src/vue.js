@@ -18,7 +18,14 @@ import {
   PieChart,
   createChart,
   getChartType,
+  registerRenderer,
 } from './core.js';
+import { canvasRenderer } from './renderers/canvas.js';
+
+// Register the canvas marks-layer renderer so the Vue entries also accept
+// `renderer: 'canvas'` / `'auto'` (explicit call — survives sideEffects-aware
+// bundlers; canvas.js also self-registers on import).
+registerRenderer(canvasRenderer);
 
 const FACTORIES = {
   bar: BarChart,
@@ -149,6 +156,17 @@ const CHART_PROPS = {
   // Gauge min/max overrides (value uses the existing `value` accessor prop).
   min: { type: Number, default: undefined },
   max: { type: Number, default: undefined },
+  // --- v2 performance (all default to 1.x behavior) ---
+  // Marks-layer renderer: 'svg' (default) | 'canvas' | 'auto'.
+  renderer: { type: String, default: undefined },
+  // LTTB decimation for line/area/scatter above the threshold: false | { threshold? }.
+  decimation: { type: [Boolean, Object], default: undefined },
+  // `renderer: 'auto'` switches to canvas above this mark count (default 2000).
+  autoThreshold: { type: Number, default: undefined },
+  // Streaming ring buffer cap for `data` (appendData/prependData drop from the opposite end).
+  maxPoints: { type: Number, default: undefined },
+  // Cap on rendered data-table rows (default 1000; full data stays in toCSV()).
+  dataTableMaxRows: { type: Number, default: undefined },
 };
 
 function optionsFrom(target, props, emit) {
@@ -227,6 +245,11 @@ function optionsFrom(target, props, emit) {
     colorScale: props.colorScale,
     min: props.min,
     max: props.max,
+    renderer: props.renderer,
+    decimation: props.decimation,
+    autoThreshold: props.autoThreshold,
+    maxPoints: props.maxPoints,
+    dataTableMaxRows: props.dataTableMaxRows,
     // Forward the core's mark-click callbacks as the Vue emit family. Passing
     // all three unconditionally is safe: the core only fires the callback
     // relevant to the rendered chart type (bars → onBarClick, points →
@@ -336,6 +359,11 @@ export const VdChart = defineComponent({
         props.colorScale,
         props.min,
         props.max,
+        props.renderer,
+        props.decimation,
+        props.autoThreshold,
+        props.maxPoints,
+        props.dataTableMaxRows,
       ],
       () => {
         if (!instance) return;
