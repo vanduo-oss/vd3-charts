@@ -12,6 +12,7 @@ export {
   VdScatterChart,
   VdDonutChart,
   VdPieChart,
+  useChart,
 } from './vue';
 export type {
   VdChartType,
@@ -19,6 +20,8 @@ export type {
   VdChartProps,
   VdChartEmits,
   VdChartExposed,
+  UseChartOptions,
+  UseChartHandle,
 } from './vue';
 
 export {
@@ -28,6 +31,16 @@ export {
   ScatterChart,
   DonutChart,
   PieChart,
+  createChart,
+  registerChartType,
+  unregisterChartType,
+  getChartType,
+  listChartTypes,
+  registerRenderer,
+  unregisterRenderer,
+  getRenderer,
+  listRenderers,
+  svgRenderer,
   scaleLinear,
   scaleTime,
   scaleBand,
@@ -57,6 +70,7 @@ export type {
   Annotation,
   ClickEvent,
   BaseChartOptions,
+  AnyChartOptions,
   CartesianChartOptions,
   BarChartOptions,
   LineChartOptions,
@@ -64,6 +78,10 @@ export type {
   ScatterChartOptions,
   PieChartOptions,
   ChartInstance,
+  ChartLifecycleHook,
+  ChartRenderer,
+  ChartTypeDefinition,
+  RendererHitTest,
   LinearScale,
   BandScale,
   PointScale,

@@ -92,6 +92,10 @@ export interface ClickEvent<T = Row> {
 export interface BaseChartOptions<T = Row> {
   /** Element or CSS selector to render into. */
   target: string | Element;
+  /** Chart type resolved through the registry (used by `createChart` / `useChart`). */
+  type?: string;
+  /** Active renderer name (default `'svg'`). Unknown names fall back to `'svg'`. */
+  renderer?: string;
   data?: T[];
   title?: string;
   description?: string;
@@ -177,17 +181,81 @@ export interface PieChartOptions<T = Row> extends BaseChartOptions<T> {
   onSliceClick?: (e: ClickEvent<T>) => void;
 }
 
+/** Lifecycle hooks emitted by a chart instance to `on()` listeners. */
+export type ChartLifecycleHook = 'beforeRender' | 'afterRender' | 'beforeUpdate' | 'destroy';
+
 export interface ChartInstance {
   kind: string;
   options: Record<string, unknown>;
   target: Element;
+  /** Active renderer name (`'svg'` by default). */
+  renderer: string;
   render(): ChartInstance;
   update(options?: Record<string, unknown>): ChartInstance;
   resize(): ChartInstance;
   destroy(): void;
   showTooltip(content: string, event?: Event): void;
   hideTooltip(): void;
+  /** Register a lifecycle hook listener; receives the instance. Returns an unsubscribe function. */
+  on(event: ChartLifecycleHook, fn: (instance: ChartInstance) => void): () => void;
+  /** Remove a lifecycle hook listener. Returns `true` when one was removed. */
+  off(event: ChartLifecycleHook, fn: (instance: ChartInstance) => void): boolean;
+  /** Switch the active renderer by name and re-render. Unknown names warn and are ignored. */
+  setRenderer(name: string): ChartInstance;
+  /** Pointer hit test delegated to the active renderer. */
+  hitTest(x: number, y: number): RendererHitTest | null;
 }
+
+export interface RendererHitTest {
+  element: Element;
+  key: string | null;
+}
+
+/**
+ * Renderer interface: draws a chart's marks into a layer mounted on the
+ * instance. Chrome (axes/legend/annotations/a11y/data table) stays SVG in the
+ * core; only mark drawing is delegated to the renderer.
+ */
+export interface ChartRenderer {
+  name: string;
+  /** Create/return the renderer's layer for the instance. */
+  mount?(instance: ChartInstance, layerGroup: Element | null): Element | null;
+  /** Draw the marks. Required. */
+  render(instance: ChartInstance, marks: Element[]): unknown;
+  /** Pointer hit testing. */
+  hitTest?(instance: ChartInstance, x: number, y: number): RendererHitTest | null;
+  /** Release renderer resources. */
+  destroy?(instance: ChartInstance): void;
+}
+
+/** Chart-type plugin definition registered via `registerChartType`. */
+export interface ChartTypeDefinition {
+  /** Factory-level option defaults merged under user options. */
+  defaults?: Record<string, unknown>;
+  /** Draw the chart (shell + chrome + marks) for the instance. */
+  render(instance: ChartInstance, ctx?: unknown): void;
+}
+
+export function registerChartType(kind: string, definition: ChartTypeDefinition): () => boolean;
+export function unregisterChartType(kind: string): boolean;
+/** Registry hit first, then a built-in, then `undefined`. */
+export function getChartType(kind: string): ChartTypeDefinition | undefined;
+export function listChartTypes(): string[];
+
+/** Any chart's options (cartesian family or pie/donut). */
+export type AnyChartOptions<T = Row> = CartesianChartOptions<T> | PieChartOptions<T>;
+
+/** Generic factory: registry → built-ins → `BarChart` fallback for unknown types. */
+export function createChart<T = Row>(
+  type: string | null | undefined,
+  options: AnyChartOptions<T>,
+): ChartInstance;
+
+export function registerRenderer(renderer: ChartRenderer): () => boolean;
+export function unregisterRenderer(name: string): boolean;
+export function getRenderer(name: string): ChartRenderer | undefined;
+export function listRenderers(): string[];
+export const svgRenderer: ChartRenderer;
 
 export function BarChart<T = Row>(options: BarChartOptions<T>): ChartInstance;
 export function LineChart<T = Row>(options: LineChartOptions<T>): ChartInstance;

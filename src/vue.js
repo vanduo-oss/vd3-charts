@@ -9,7 +9,16 @@
  * created on mount (client) into a plain container the server can pre-render.
  */
 import { defineComponent, h, ref, onMounted, onBeforeUnmount, watch } from 'vue';
-import { BarChart, LineChart, AreaChart, ScatterChart, DonutChart, PieChart } from './core.js';
+import {
+  BarChart,
+  LineChart,
+  AreaChart,
+  ScatterChart,
+  DonutChart,
+  PieChart,
+  createChart,
+  getChartType,
+} from './core.js';
 
 const FACTORIES = {
   bar: BarChart,
@@ -19,6 +28,19 @@ const FACTORIES = {
   donut: DonutChart,
   pie: PieChart,
 };
+
+/**
+ * Resolve a `type` prop to a chart factory: the plugin registry first (custom
+ * types and plugin overrides of built-ins), then the six built-ins, then the
+ * 1.x `BarChart` fallback for unknown types.
+ */
+function resolveFactory(type) {
+  const kind = typeof type === 'string' && type.trim() !== '' ? type.trim() : 'bar';
+  if (getChartType(kind)) {
+    return (options) => createChart(kind, options);
+  }
+  return FACTORIES[kind] || BarChart;
+}
 
 const CHART_PROPS = {
   type: { type: String, default: 'bar' },
@@ -152,7 +174,7 @@ export const VdChart = defineComponent({
     expose({ refresh: () => instance?.render() });
 
     const create = () => {
-      const factory = FACTORIES[props.type] || BarChart;
+      const factory = resolveFactory(props.type);
       currentType = props.type;
       instance = factory(optionsFrom(el.value, props, emit));
     };
@@ -268,3 +290,44 @@ export const VdAreaChart = typed('VdAreaChart', 'area');
 export const VdScatterChart = typed('VdScatterChart', 'scatter');
 export const VdDonutChart = typed('VdDonutChart', 'donut');
 export const VdPieChart = typed('VdPieChart', 'pie');
+
+/**
+ * Composable wrapper over the core factories: bind the returned `el` to a
+ * `<div>` and the chart is created on mount and destroyed on unmount.
+ *
+ *   const { el, instance, update, refresh, destroy } = useChart({ type: 'bar', data });
+ *   // template: <div ref="el"></div>
+ *
+ * Thin wrapper over the core — no new reactivity model. `type` resolves
+ * through the chart-type registry (built-ins + `registerChartType` plugins),
+ * falling back to `BarChart` for unknown types, exactly like `<VdChart>`.
+ */
+export function useChart(options) {
+  const el = ref(null);
+  let instance = null;
+
+  onMounted(() => {
+    if (typeof window === 'undefined' || !el.value) return;
+    instance = createChart(options.type, { ...options, target: el.value });
+  });
+
+  onBeforeUnmount(() => {
+    if (instance) {
+      instance.destroy();
+      instance = null;
+    }
+  });
+
+  return {
+    el,
+    instance: () => instance,
+    update: (nextOptions) => instance?.update(nextOptions),
+    refresh: () => instance?.render(),
+    destroy: () => {
+      if (instance) {
+        instance.destroy();
+        instance = null;
+      }
+    },
+  };
+}

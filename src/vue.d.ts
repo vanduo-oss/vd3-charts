@@ -1,11 +1,20 @@
-import type { DefineComponent } from 'vue';
+import type { DefineComponent, Ref } from 'vue';
 import type {
   Annotation,
+  AreaChartOptions,
+  BarChartOptions,
+  CartesianChartOptions,
+  ChartInstance,
   ChartMargin,
+  ChartRenderer,
+  ChartTypeDefinition,
   ClickEvent,
   ColorOption,
   DataLabelsOption,
   LegendOptions,
+  LineChartOptions,
+  PieChartOptions,
+  ScatterChartOptions,
   Series,
   TooltipOption,
 } from './core';
@@ -205,3 +214,45 @@ export declare const VdPieChart: DefineComponent<
   VdChartEmits
 >;
 /* eslint-enable @typescript-eslint/no-empty-object-type */
+
+/** `target` is supplied by the composable's `el`; everything else is a core option. */
+type WithoutTarget<T> = T extends unknown ? Omit<T, 'target'> : never;
+
+/** Options accepted by `useChart` — any chart's options plus `type` and `renderer`. */
+export type UseChartOptions<T = Record<string, unknown>> = (
+  | WithoutTarget<CartesianChartOptions<T>>
+  | WithoutTarget<BarChartOptions<T>>
+  | WithoutTarget<LineChartOptions<T>>
+  | WithoutTarget<AreaChartOptions<T>>
+  | WithoutTarget<ScatterChartOptions<T>>
+  | WithoutTarget<PieChartOptions<T>>
+) & {
+  /** Chart type: built-in or registered via `registerChartType`; unknown types fall back to bar. */
+  type?: string;
+  /** Renderer name (default `'svg'`). */
+  renderer?: string;
+};
+
+/** Handle returned by `useChart`. */
+export interface UseChartHandle {
+  /** Bind to a `<div ref="el">`; the chart renders into it on mount. */
+  el: Ref<HTMLElement | null>;
+  /** The live core instance (null before mount / after destroy). */
+  instance(): ChartInstance | null;
+  /** Merge new options into the instance and re-render. */
+  update(options?: Record<string, unknown>): void;
+  /** Re-render in place. */
+  refresh(): void;
+  /** Destroy the instance (also runs automatically on unmount). */
+  destroy(): void;
+}
+
+/**
+ * Composable wrapper over the core factories. Bind `el` to a div; the chart
+ * is created on mount (`createChart(options.type, …)`) and destroyed on
+ * unmount.
+ */
+export function useChart<T = Record<string, unknown>>(options: UseChartOptions<T>): UseChartHandle;
+
+// Re-exported for convenience from the vue entry.
+export type { ChartInstance, ChartRenderer, ChartTypeDefinition };

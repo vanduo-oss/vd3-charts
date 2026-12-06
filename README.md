@@ -23,7 +23,23 @@ import '@vanduo-oss/vd3-charts/css';
 
 Named exports only. Vue wrappers are the primary surface. Core factories, scales, and helpers are re-exported and do not import Vue. `vue` stays external. The build fails if anything other than `vue` is externalized.
 
+Subpath exports split the two surfaces for vanilla (non-Vue) consumers:
+
+```js
+import { BarChart, scaleLinear } from '@vanduo-oss/vd3-charts/core'; // zero imports: no vue, no DOM needed at import time
+import { VdChart, useChart } from '@vanduo-oss/vd3-charts/vue'; // Vue wrappers + composable
+```
+
+`./core` is bundled with no imports at all (the build asserts it), so it loads in plain Node.
+
 Charts use Vanduo `--vd-*` tokens, with fallbacks. `@vanduo-oss/vd3` is not a dependency. Import `@vanduo-oss/vd3/css` or `@vanduo-oss/vd3/css/core` once when the app already uses vd3. `/css/core` is not tokens-only; token JSON is `@vanduo-oss/vd3/tokens.json`.
+
+## Extension points
+
+- **Chart-type registry** (core): `registerChartType(kind, { defaults?, render })`, `unregisterChartType(kind)`, `getChartType(kind)`, `listChartTypes()`, plus the generic `createChart(type, options)`. `type` resolves registry → built-ins → `BarChart` fallback, so `<VdChart type="...">` renders registered plugin types too. See [recipes/gauge.vue](./recipes/gauge.vue).
+- **Lifecycle hooks**: every core instance has `on`/`off` for `beforeRender`, `afterRender`, `beforeUpdate`, `destroy`. A throwing hook is reported via `console.warn` and never breaks the render.
+- **Renderer interface**: instances accept `renderer: 'svg'` (default) and expose `setRenderer(name)` / `hitTest(x, y)`; custom renderers plug in via `registerRenderer({ name, mount, render, hitTest, destroy })`.
+- **`useChart(options)`** (vue entry): composable returning `{ el, instance, update, refresh, destroy }`; bind `el` to a div and the chart mounts/destroys with the component.
 
 ## Security
 
@@ -37,7 +53,9 @@ This repo is monitored with [Snyk](https://snyk.io/?utm_source=open-source&utm_m
 
 | Export | Contents |
 | --- | --- |
-| `@vanduo-oss/vd3-charts` | Vue wrappers, core factories, scales, helpers, `VD_CHARTS_VERSION` |
+| `@vanduo-oss/vd3-charts` | Vue wrappers, core factories, scales, helpers, registry, `useChart`, `VD_CHARTS_VERSION` |
+| `@vanduo-oss/vd3-charts/core` | Framework-agnostic core only — zero imports (no `vue`, Node-safe) |
+| `@vanduo-oss/vd3-charts/vue` | Vue wrappers (`VdChart` family) + `useChart` |
 | `@vanduo-oss/vd3-charts/css` | Stylesheet (`dist/vd3-charts.css`) |
 
 ## Development

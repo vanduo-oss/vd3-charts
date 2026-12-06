@@ -17,6 +17,10 @@ entry to share the theme; choose `/css` or `/css/core`, not both.
 - [Pie with theme refresh](recipes/pie.vue): complete data and a template ref.
   A pie defaults to a filled center; a donut defaults to a 0.62 inner radius.
   `VdLineChart`, `VdAreaChart`, `VdScatterChart`, and `VdDonutChart` share the same prop/event surface as these recipes.
+- [Custom chart type (gauge)](recipes/gauge.vue): `registerChartType('gauge', { render })`
+  from the core (also on the root export and `@vanduo-oss/vd3-charts/core`), then
+  `<VdChart type="gauge" />`. Type resolution is registry → built-ins → bar fallback,
+  so unknown `type` values still render a bar chart.
 
 Copy a recipe and replace its data. Keep stable row `id` values when data may
 reorder; mark focus follows the id, then category/x and series. Removing a
@@ -45,3 +49,14 @@ Use [Vue declarations](dist/vue.d.ts) for props/events and
 core factories share the root export and need a browser element; Vue components
 create them on mount and can render an SSR shell. Always destroy manually
 created core instances when their host is removed.
+
+Entry points: the root export, `@vanduo-oss/vd3-charts/core` (framework-agnostic,
+zero imports — safe in Node without a DOM), and `@vanduo-oss/vd3-charts/vue`
+(wrappers + composable). Vanilla consumers can skip the `vue` peer via `./core`.
+Without a component, use `useChart(options)` from the vue entry — bind the
+returned `el` to a div; it returns `{ el, instance, update, refresh, destroy }`
+and mounts/destroys with the component. Core instances also expose lifecycle
+hooks `on/off('beforeRender' | 'afterRender' | 'beforeUpdate' | 'destroy')`, a
+`renderer` option (`'svg'` default, `setRenderer(name)`, `hitTest(x, y)`), and
+the chart-type registry `registerChartType` / `unregisterChartType` /
+`getChartType` / `listChartTypes` / `createChart(type, options)`.

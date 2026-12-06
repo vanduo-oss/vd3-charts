@@ -1,3 +1,23 @@
+import { createHookEmitter, getChartType, registerBuiltinChartType } from './registry.js';
+import { getRenderer, listRenderers, resolveRenderer } from './renderers.js';
+
+export {
+  CHART_LIFECYCLE_HOOKS,
+  createHookEmitter,
+  getChartType,
+  listChartTypes,
+  registerChartType,
+  unregisterChartType,
+} from './registry.js';
+export {
+  getRenderer,
+  listRenderers,
+  registerRenderer,
+  resolveRenderer,
+  svgRenderer,
+  unregisterRenderer,
+} from './renderers.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const TAU = Math.PI * 2;
 const ARC_EPSILON = 0.0001;
@@ -2162,12 +2182,24 @@ function renderDonutChart(instance) {
 }
 
 class ChartInstance {
-  constructor(kind, options, renderer, defaults = {}) {
+  constructor(kind, options, drawChart, defaults = {}) {
     this.kind = kind;
     this.defaults = defaults;
     this.options = { ...options };
     this.target = resolveTarget(options.target);
-    this.renderer = renderer;
+    // Chart-type draw function (the SVG implementation, delegated to by the
+    // active renderer) — formerly the `renderer` constructor argument.
+    this.drawChart = drawChart;
+    // Active renderer name (`'svg'` default) + the registered renderer object
+    // implementing the renderer interface (see src/renderers.js). Unknown
+    // names warn and fall back to svg, so `renderer` always names the active one.
+    this.activeRenderer = resolveRenderer(
+      typeof options.renderer === 'string' && options.renderer ? options.renderer : 'svg',
+    );
+    this.renderer = this.activeRenderer.name;
+    this.hooks = createHookEmitter();
+    this.marksLayer = null;
+    this.lastMarks = [];
     this.resizeObserver = null;
     this.themeObserver = null;
     this.themeFrame = null;
@@ -2185,6 +2217,67 @@ class ChartInstance {
     this.setupThemeObserver();
   }
 
+  /** Register a lifecycle hook listener (`beforeRender` | `afterRender` | `beforeUpdate` | `destroy`). Returns an unsubscribe function. */
+  on(event, fn) {
+    return this.hooks.on(event, fn);
+  }
+
+  /** Remove a lifecycle hook listener. Returns `true` when a listener was removed. */
+  off(event, fn) {
+    return this.hooks.off(event, fn);
+  }
+
+  /** Emit a lifecycle hook to its listeners (throwing listeners are isolated via `console.warn`). */
+  emit(event) {
+    this.hooks.emit(event, this);
+    return this;
+  }
+
+  /**
+   * Switch the active renderer by name (registered via `registerRenderer`).
+   * Unknown names warn and keep the current renderer. Re-renders so the new
+   * renderer takes over the marks layer.
+   */
+  setRenderer(name) {
+    if (this.destroyed) return this;
+    const next = typeof name === 'string' ? getRenderer(name) : undefined;
+    if (!next) {
+      console.warn(
+        `[vd3-charts] unknown renderer ${JSON.stringify(name)}; keeping ${JSON.stringify(this.renderer)}. Registered: ${listRenderers().join(', ')}`,
+      );
+      return this;
+    }
+    if (next.name === this.renderer) return this;
+    this.renderer = next.name;
+    this.activeRenderer = next;
+    this.options.renderer = next.name;
+    return this.render();
+  }
+
+  /** Delegate pointer hit testing to the active renderer. */
+  hitTest(x, y) {
+    if (this.destroyed || typeof this.activeRenderer.hitTest !== 'function') return null;
+    return this.activeRenderer.hitTest(this, x, y);
+  }
+
+  /** Sync `this.renderer` / `this.activeRenderer` from `options.renderer` without rendering. */
+  applyRendererOption() {
+    const name =
+      typeof this.options.renderer === 'string' && this.options.renderer
+        ? this.options.renderer
+        : 'svg';
+    if (name === this.renderer) return;
+    const next = getRenderer(name);
+    if (!next) {
+      console.warn(
+        `[vd3-charts] unknown renderer ${JSON.stringify(name)}; keeping ${JSON.stringify(this.renderer)}. Registered: ${listRenderers().join(', ')}`,
+      );
+      return;
+    }
+    this.renderer = next.name;
+    this.activeRenderer = next;
+  }
+
   render() {
     if (this.destroyed) return this;
     Object.entries(this.defaults).forEach(([key, value]) => {
@@ -2195,14 +2288,21 @@ class ChartInstance {
     const focusIndex = marks.indexOf(focused);
     const focusKey = focusIndex >= 0 ? focused.getAttribute('data-vd-mark-key') : null;
     const tableHeight = dataTableContribution(this.target);
-    this.renderer(this);
+    this.emit('beforeRender');
+    const renderer = this.activeRenderer;
+    if (typeof renderer.mount === 'function') {
+      this.marksLayer = renderer.mount(this, this.marksLayer) ?? this.marksLayer;
+    }
+    renderer.render(this, this.lastMarks);
     // The first visible table does not exist when the shell is measured. If
     // its layout contribution changed, render once more so the SVG uses the
     // chart area rather than the full target height. This also covers runtime
     // dataTable mode/row-height changes without an unbounded render loop.
     if (!Number(this.options.height) && dataTableContribution(this.target) !== tableHeight) {
-      this.renderer(this);
+      renderer.render(this, this.lastMarks);
     }
+    this.lastMarks = Array.from(this.target.querySelectorAll('[data-vd-mark-key]'));
+    if (!this.marksLayer) this.marksLayer = this.target.querySelector('g.vd-chart-marks');
     if (focusIndex >= 0) {
       const next = Array.from(this.target.querySelectorAll('[data-vd-mark-key][tabindex]'));
       const mark =
@@ -2214,12 +2314,15 @@ class ChartInstance {
         destination.focus({ preventScroll: true });
       }
     }
+    this.emit('afterRender');
     return this;
   }
 
   update(nextOptions = {}) {
     if (this.destroyed) return this;
+    this.emit('beforeUpdate');
     this.options = { ...this.options, ...nextOptions };
+    this.applyRendererOption();
     this.setupResizeObserver();
     // Re-arm theme observation: the target may have been detached (which tears
     // the observer down) or replaced since the previous render.
@@ -2386,6 +2489,10 @@ class ChartInstance {
 
   destroy() {
     if (this.destroyed) return;
+    this.emit('destroy');
+    if (typeof this.activeRenderer.destroy === 'function') {
+      this.activeRenderer.destroy(this);
+    }
     this.detachOutsideTouchListener();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -2404,9 +2511,29 @@ class ChartInstance {
 
 function createChartFactory(kind, renderer, defaults = {}) {
   return function chartFactory(options = {}) {
-    return new ChartInstance(kind, { ...defaults, ...options }, renderer, defaults);
+    // Registry first: a plugin registered for this kind (even overriding a
+    // built-in) wins; otherwise the built-in definition registered at module
+    // load; otherwise the factory's own renderer/defaults.
+    const definition = getChartType(kind);
+    const draw = definition?.render ?? renderer;
+    const mergedDefaults = definition?.defaults
+      ? { ...defaults, ...definition.defaults }
+      : defaults;
+    return new ChartInstance(kind, { ...mergedDefaults, ...options }, draw, mergedDefaults);
   };
 }
+
+// The six built-ins self-register at module load so `type` resolution is
+// uniform across the core factories, `createChart`, and the Vue wrappers.
+registerBuiltinChartType('bar', { render: renderBarChart });
+registerBuiltinChartType('line', { render: (instance) => renderLineLikeChart(instance, 'line') });
+registerBuiltinChartType('area', { render: (instance) => renderLineLikeChart(instance, 'area') });
+registerBuiltinChartType('scatter', { render: renderScatterChart });
+registerBuiltinChartType('donut', {
+  render: renderDonutChart,
+  defaults: { innerRadiusRatio: 0.62 },
+});
+registerBuiltinChartType('pie', { render: renderDonutChart, defaults: { innerRadiusRatio: 0 } });
 
 export const BarChart = createChartFactory('bar', renderBarChart);
 export const LineChart = createChartFactory('line', (instance) =>
@@ -2418,3 +2545,15 @@ export const AreaChart = createChartFactory('area', (instance) =>
 export const ScatterChart = createChartFactory('scatter', renderScatterChart);
 export const DonutChart = createChartFactory('donut', renderDonutChart, { innerRadiusRatio: 0.62 });
 export const PieChart = createChartFactory('pie', renderDonutChart, { innerRadiusRatio: 0 });
+
+/**
+ * Generic factory: resolve `type` through the chart-type registry first, then
+ * the six built-ins, then fall back to `BarChart` for unknown types (1.x
+ * behavior for invalid `VdChart` `type` values).
+ */
+export function createChart(type, options = {}) {
+  const kind = type == null || String(type).trim() === '' ? 'bar' : String(type).trim();
+  const definition = getChartType(kind);
+  if (!definition) return BarChart(options);
+  return createChartFactory(kind, definition.render, definition.defaults ?? {})(options);
+}

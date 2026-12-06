@@ -11,6 +11,7 @@ export {
   VdScatterChart,
   VdDonutChart,
   VdPieChart,
+  useChart,
 } from './vue.js';
 
 export {
@@ -20,6 +21,16 @@ export {
   ScatterChart,
   DonutChart,
   PieChart,
+  createChart,
+  registerChartType,
+  unregisterChartType,
+  getChartType,
+  listChartTypes,
+  registerRenderer,
+  unregisterRenderer,
+  getRenderer,
+  listRenderers,
+  svgRenderer,
   scaleLinear,
   scaleTime,
   scaleBand,
