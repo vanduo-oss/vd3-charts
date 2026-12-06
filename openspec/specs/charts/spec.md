@@ -53,10 +53,10 @@ The charts module SHALL NOT export `init`, `destroy` (module-level),
 - **THEN** the import succeeds (guarded helpers like `resolveTheme` return
   fallback values instead of touching the DOM)
 
-### Requirement: charts version constant is 1.2.0
+### Requirement: charts version constant is 1.2.1
 
-`VD_CHARTS_VERSION` SHALL be `'1.2.0'` (continuing the `1.0.0` → `1.1.0` →
-`1.1.1` → `1.2.0` lineage for Vue wrapper prop parity, CSS color strings, polar
+`VD_CHARTS_VERSION` SHALL be `'1.2.1'` (continuing the `1.0.0` → `1.1.0` →
+`1.1.1` → `1.2.1` lineage for Vue wrapper prop parity, CSS color strings, polar
 `color`, `legend.position`, automatic theme reactivity, and release QA gates)
 and MUST equal `package.json` `version`.
 
@@ -64,7 +64,7 @@ and MUST equal `package.json` `version`.
 
 - **GIVEN** the charts core and `package.json`
 - **WHEN** `VD_CHARTS_VERSION` is compared against `package.json` `version`
-- **THEN** both are exactly `'1.2.0'`
+- **THEN** both are exactly `'1.2.1'`
 
 ### Requirement: charts stylesheet ships as a css subpath
 
@@ -85,7 +85,7 @@ The repo SHALL provide Vitest coverage for `createAccessor`, scales
 (`scaleLinear`, `scaleBand`, `scalePoint`, `scaleTime`, `scaleOrdinal`),
 `niceDomain`/`ticks`, path helpers (`linePath`, `areaPath`, `arcPath`), factory
 options (`innerRadiusRatio`, row filtering), and `VdChart` mount/update/unmount.
-The suite MUST assert `VD_CHARTS_VERSION === '1.2.0'` and matches `package.json`
+The suite MUST assert `VD_CHARTS_VERSION === '1.2.1'` and matches `package.json`
 `version`. Scale/path/accessor specs SHALL run in Node; factory and mount specs
 run under jsdom.
 
@@ -109,7 +109,7 @@ run under jsdom.
 
 - **GIVEN** the charts unit suite
 - **WHEN** it compares `VD_CHARTS_VERSION` with `package.json` `version`
-- **THEN** the test fails unless both are exactly `'1.2.0'`
+- **THEN** the test fails unless both are exactly `'1.2.1'`
 
 ### Requirement: charts real-browser smoke coverage
 

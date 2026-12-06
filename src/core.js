@@ -766,7 +766,10 @@ function renderEmpty(svg, size, theme, message = 'No data', instance = null) {
   );
   if (instance) {
     renderDataTable(instance, {
-      headers: [instance.options.xLabel || 'Category', instance.options.yLabel || 'Value'],
+      headers: [
+        instance.options.xAxis?.label || 'Category',
+        instance.options.yAxis?.label || 'Value',
+      ],
       rows: [],
       allowEmpty: true,
     });
@@ -811,6 +814,7 @@ function drawCartesianAxes(svg, config) {
       axisGroup,
       setText(
         svgEl('text', {
+          class: 'vd-chart-tick-y',
           x: plot.left - 10,
           y: y + 4,
           fill: theme.mutedTextColor,
@@ -846,6 +850,7 @@ function drawCartesianAxes(svg, config) {
       axisGroup,
       setText(
         svgEl('text', {
+          class: 'vd-chart-tick-x',
           x,
           y: plot.bottom + 20,
           fill: theme.mutedTextColor,
