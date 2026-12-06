@@ -953,7 +953,7 @@ describe('color option and legend.position (v1.2.0)', () => {
         yIncludeZero: false,
       }),
     );
-    const yTickTexts = Array.from(barEl.querySelectorAll('.vd-chart-axis-y text')).map(
+    const yTickTexts = Array.from(barEl.querySelectorAll('.vd-chart-tick-y')).map(
       (n) => n.textContent,
     );
     expect(yTickTexts).not.toContain('0');

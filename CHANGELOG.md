@@ -2,6 +2,82 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
+## 2.0.0 — 2026-12-06
+
+Purely additive major release, aligned with the `@vanduo-oss/vd3` 2.0.0 wave:
+every new option defaults to the 1.x behavior.
+
+### Added
+
+- **Foundation** — `./core` and `./vue` subpath exports alongside the unchanged
+  root `"."` entry (`dist/core.*` has zero imports and loads in Node without a
+  DOM); a chart-type plugin registry (`registerChartType`,
+  `unregisterChartType`, `getChartType`, `listChartTypes`) plus instance
+  lifecycle hooks (`on`/`off` for `beforeRender`, `afterRender`,
+  `beforeUpdate`, `destroy`; a throwing hook is isolated and reported via
+  `console.warn` without breaking the render); a renderer interface on
+  `ChartInstance` (`setRenderer`, SVG stays the default); and a
+  `useChart(options)` Vue composable returning
+  `{ el, instance, update, refresh, destroy }`.
+- **Scales & axes** — `scaleLog`, `scaleSqrt`, `scaleSymlog` continuous scales
+  plus a `yScale`/`yScaleRight` option (`'linear'` default, `'log'`, `'sqrt'`,
+  `'symlog'`) on cartesian charts; calendar-aware time axes via `xTickCount`
+  (d3-like closest-interval selection, UTC-safe weeks/months/years; opt-in —
+  pass `timeTicks: 'linear'` for the 1.x epoch ticks) with a `formatTimeTick`
+  helper; secondary right y axis through `yAxisRight` + `series[].axis: 'right'`
+  (`.vd-chart-tick-y2`, `.vd-chart-axis-label-y2`).
+- **Curves & gaps** — `curve: 'step' | 'monotone'` for line/area paths and
+  `connectNulls: false` to split paths at null y values (default `true` keeps
+  the 1.x bridging).
+- **Stacking** — `stack: true | 'percent' | groupKey` for bar and area series,
+  recomputing domains and the data table.
+- **Interaction** — `zoom: { x?, y?, brush?, wheel? }` (brush rubber-band,
+  wheel zoom around the cursor, `+`/`-`/`0` keys) with `instance.resetZoom()`;
+  `crosshair: true` for a crosshair plus shared nearest-x tooltip
+  (`role="status"`); legend click-toggle via `legend: { toggle: true }` /
+  `legendToggle: true` flipping `series[].hidden`; paged "+N more" legend
+  beyond 8 items; hover emphasis classes on marks and legend items.
+- **Animation** — `animation: { duration?, easing?, delay?, stagger? }` (or
+  `true`) animates mark opacity/transform via the Web Animations API and is
+  skipped entirely under `prefers-reduced-motion: reduce`.
+- **Export** — `instance.toSVG()`, `instance.toCSV()`, `instance.toPNG()`.
+- **Internationalization & theming** — `locale` threads a BCP-47 tag through
+  every `Intl` output (ticks, labels, tooltip, aria, data table) with
+  `setNumberFormatter`/`getNumberFormatter` overrides; `direction: 'rtl'`
+  mirrors the layout (`.vd-chart-rtl`); `palette: 'colorblind'` or a custom
+  `string[]`; dark-chrome fallbacks in the stylesheet for
+  `[data-theme="dark"]` and `prefers-color-scheme: dark`.
+- **Ten built-in plugin chart types** — `gauge`, `heatmap`, `boxplot`,
+  `candlestick`, `histogram`, `waterfall`, `funnel`, `radar`, `bubble`
+  (`r` accessor), and `combo` (bar+line with secondary axis), each with the
+  standard accessibility surface (graphics roles, data table, roving keyboard
+  focus) and a recipe in `recipes/`.
+- **Vue surface** — `VdChart` (and the typed wrappers) declare props for all
+  of the above; `VdChartType` covers the 16 registered kinds; updated
+  `dist/*.d.ts` declarations.
+- **Performance** — event delegation (one pointer/click/keyboard listener set
+  on the marks group, resolved through `data-vd-mark-key`, instead of ~7
+  listeners per mark); keyed partial mark updates that patch existing mark
+  nodes in place and insert/remove only the diff (1.x options render
+  byte-identical DOM, pinned by the golden snapshots); LTTB decimation for
+  line/area/scatter above `decimation.threshold` (default 2000, `decimation:
+  false` opts out) with the original points kept for tooltips and the data
+  table; a canvas renderer behind `renderer: 'svg' | 'canvas' | 'auto'`
+  (default `'svg'`; `'auto'` switches to canvas above `autoThreshold` marks
+  while axes/legend/tooltip/table stay SVG/DOM, with spatial-index
+  hit-testing); streaming `appendData`/`prependData`/`maxPoints`; and gated
+  size/perf budgets (gzip budgets in `scripts/check-size.mjs`, Playwright
+  budgets for 10k/100k-point renders and hit-tests).
+
+### Backwards compatibility
+
+2.0.0 is additive-only. All 1.x exports, props, events, options, and
+`vd-chart-*` DOM classes are unchanged; an invalid `type` still falls back to
+`BarChart`; and the published dist filenames are purely additive —
+`dist/core.*` and `dist/vue.*` join the existing `dist/index.*` and
+`dist/vd3-charts.css`. Consumers on 1.x upgrade by changing the version
+number only.
+
 ## 1.2.1 — 2026-11-29
 
 ### Fixed

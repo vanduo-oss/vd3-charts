@@ -4,6 +4,14 @@
  * exports only.
  */
 
+import type { ChartRenderer } from './core';
+
+/**
+ * The canvas marks-layer renderer (`renderer: 'canvas'` / `'auto'`), registered
+ * by this entry on import. The minimal `./core` entry stays svg-only.
+ */
+export declare const canvasRenderer: ChartRenderer;
+
 export {
   VdChart,
   VdBarChart,
@@ -12,6 +20,7 @@ export {
   VdScatterChart,
   VdDonutChart,
   VdPieChart,
+  useChart,
 } from './vue';
 export type {
   VdChartType,
@@ -19,6 +28,8 @@ export type {
   VdChartProps,
   VdChartEmits,
   VdChartExposed,
+  UseChartOptions,
+  UseChartHandle,
 } from './vue';
 
 export {
@@ -28,12 +39,30 @@ export {
   ScatterChart,
   DonutChart,
   PieChart,
+  createChart,
+  registerChartType,
+  unregisterChartType,
+  getChartType,
+  listChartTypes,
+  registerRenderer,
+  unregisterRenderer,
+  getRenderer,
+  listRenderers,
+  svgRenderer,
   scaleLinear,
   scaleTime,
   scaleBand,
   scalePoint,
   scaleOrdinal,
+  scaleLog,
+  scaleSqrt,
+  scaleSymlog,
+  resolveContinuousScale,
+  timeIntervalTicks,
   createAccessor,
+  setNumberFormatter,
+  getNumberFormatter,
+  formatTimeTick,
   ticks,
   niceDomain,
   linePath,
@@ -41,6 +70,12 @@ export {
   arcPath,
   resolveTheme,
   VD_CHARTS_VERSION,
+  DEFAULT_AUTO_THRESHOLD,
+  DEFAULT_DECIMATION_THRESHOLD,
+  decimatePoints,
+  lttb,
+  lttbIndices,
+  resolveDecimationThreshold,
 } from './core';
 export type {
   Row,
@@ -57,6 +92,7 @@ export type {
   Annotation,
   ClickEvent,
   BaseChartOptions,
+  AnyChartOptions,
   CartesianChartOptions,
   BarChartOptions,
   LineChartOptions,
@@ -64,9 +100,27 @@ export type {
   ScatterChartOptions,
   PieChartOptions,
   ChartInstance,
+  ChartLifecycleHook,
+  ChartRenderer,
+  ChartTypeDefinition,
+  RendererHitTest,
   LinearScale,
   BandScale,
   PointScale,
   TimeScale,
   OrdinalScale,
+  ContinuousScale,
+  RightAxisOptions,
+  ZoomOptions,
+  AnimationOptions,
+  YScaleType,
+  CurveType,
+  TimeTicksMode,
+  Direction,
+  PaletteOption,
+  StackOption,
+  PluginChartOptions,
+  RendererName,
+  DecimationOptions,
+  MarkDescriptor,
 } from './core';

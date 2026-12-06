@@ -9,7 +9,7 @@ context: |
   wrappers, hand-written .d.ts, esbuild single-entry build (esm+cjs,
   external: ['vue'], no minify), styles.css copied to dist/vd3-charts.css.
   vue >=3.3 is a REQUIRED peer. sideEffects: ["**/*.css"].
-  Version: package.json version IS VD_CHARTS_VERSION (1.2.1). Do not reset it.
+  Version: package.json version IS VD_CHARTS_VERSION (2.0.0). Do not reset it.
   Tests: vitest + @vue/test-utils + jsdom for wrappers/logic, Playwright smoke
   against built dist/, tsc type tests via package self-reference.
   vd3-cbun is READ-ONLY reference. Do not publish openspec/ to npm.

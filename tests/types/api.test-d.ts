@@ -136,8 +136,8 @@ const chartProps: VdChartProps = {
   svgRole: 'graphics-object',
 };
 const chartKind: VdChartType = 'donut';
-// @ts-expect-error — `type` must be a VdChartType literal, not an arbitrary string.
-const badChartProps: VdChartProps = { type: 'histogram' };
+// @ts-expect-error — `type` must be a known VdChartType literal, not an arbitrary string.
+const badChartProps: VdChartProps = { type: 'not-a-real-chart' };
 
 declare const chartEmit: VdChartEmits;
 const aClick: ClickEvent<Sale> = { event: new Event('click'), datum: sales[0], index: 0 };

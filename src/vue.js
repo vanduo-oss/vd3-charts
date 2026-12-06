@@ -9,7 +9,23 @@
  * created on mount (client) into a plain container the server can pre-render.
  */
 import { defineComponent, h, ref, onMounted, onBeforeUnmount, watch } from 'vue';
-import { BarChart, LineChart, AreaChart, ScatterChart, DonutChart, PieChart } from './core.js';
+import {
+  BarChart,
+  LineChart,
+  AreaChart,
+  ScatterChart,
+  DonutChart,
+  PieChart,
+  createChart,
+  getChartType,
+  registerRenderer,
+} from './core.js';
+import { canvasRenderer } from './renderers/canvas.js';
+
+// Register the canvas marks-layer renderer so the Vue entries also accept
+// `renderer: 'canvas'` / `'auto'` (explicit call — survives sideEffects-aware
+// bundlers; canvas.js also self-registers on import).
+registerRenderer(canvasRenderer);
 
 const FACTORIES = {
   bar: BarChart,
@@ -19,6 +35,19 @@ const FACTORIES = {
   donut: DonutChart,
   pie: PieChart,
 };
+
+/**
+ * Resolve a `type` prop to a chart factory: the plugin registry first (custom
+ * types and plugin overrides of built-ins), then the six built-ins, then the
+ * 1.x `BarChart` fallback for unknown types.
+ */
+function resolveFactory(type) {
+  const kind = typeof type === 'string' && type.trim() !== '' ? type.trim() : 'bar';
+  if (getChartType(kind)) {
+    return (options) => createChart(kind, options);
+  }
+  return FACTORIES[kind] || BarChart;
+}
 
 const CHART_PROPS = {
   type: { type: String, default: 'bar' },
@@ -77,6 +106,67 @@ const CHART_PROPS = {
   ariaRoleDescription: { type: String, default: undefined },
   // Avoid colliding with the standard root `role` fallthrough attribute.
   svgRole: { type: String, default: undefined },
+  // --- v2 capabilities (all default to 1.x behavior) ---
+  // Vertical scale type for cartesian charts.
+  yScale: { type: String, default: undefined },
+  // Secondary right y axis config; series bind with `series[].axis = 'right'`.
+  yScaleRight: { type: String, default: undefined },
+  yAxisRight: { type: Object, default: undefined },
+  // Implicit single series' axis side (`'right'` requires `yAxisRight`).
+  axis: { type: String, default: undefined },
+  // Target number of x ticks; on time axes selects calendar intervals.
+  xTickCount: { type: Number, default: undefined },
+  // 'calendar' | 'linear' time tick mode (escape hatch: 'linear' = 1.x epochs).
+  timeTicks: { type: String, default: undefined },
+  // Line/area smoothing: 'linear' (default) | 'step' | 'monotone'.
+  curve: { type: String, default: undefined },
+  // Bridge null y gaps (default true = 1.x); false splits the path.
+  connectNulls: { type: Boolean, default: undefined },
+  // Stack bar/area series: true | 'percent' | group key (string|function).
+  stack: { type: [Boolean, String, Function], default: undefined },
+  // Zoom: { x?, y?, brush?, wheel? } + instance.resetZoom().
+  zoom: { type: Object, default: undefined },
+  // Crosshair + shared nearest-x tooltip on line/area/scatter.
+  crosshair: { type: Boolean, default: undefined },
+  // WAAPI mark animation: false (default) | { duration?, easing?, delay?, stagger? }.
+  animation: { type: [Boolean, Object], default: undefined },
+  // BCP-47 locale for all Intl output (ticks, labels, tooltip, aria, table).
+  locale: { type: String, default: undefined },
+  // Layout direction: 'ltr' (default) | 'rtl'.
+  direction: { type: String, default: undefined },
+  // Categorical palette: 'default' | 'colorblind' | string[].
+  palette: { type: [String, Array], default: undefined },
+  // Legend overflow toggle: legend: { toggle: true } or legendToggle: true.
+  legendToggle: { type: Boolean, default: undefined },
+  // Bubble radius accessor.
+  r: { type: [String, Function], default: undefined },
+  // Histogram bins: number | number[].
+  bins: { type: [Number, Array], default: undefined },
+  // Gauge thresholds: [{ value, color }].
+  thresholds: { type: Array, default: undefined },
+  // Candlestick OHLC accessors.
+  open: { type: [String, Function], default: undefined },
+  high: { type: [String, Function], default: undefined },
+  low: { type: [String, Function], default: undefined },
+  close: { type: [String, Function], default: undefined },
+  // Boxplot raw values accessor.
+  values: { type: [String, Function], default: undefined },
+  // Heatmap sequential color scale [low, high].
+  colorScale: { type: Array, default: undefined },
+  // Gauge min/max overrides (value uses the existing `value` accessor prop).
+  min: { type: Number, default: undefined },
+  max: { type: Number, default: undefined },
+  // --- v2 performance (all default to 1.x behavior) ---
+  // Marks-layer renderer: 'svg' (default) | 'canvas' | 'auto'.
+  renderer: { type: String, default: undefined },
+  // LTTB decimation for line/area/scatter above the threshold: false | { threshold? }.
+  decimation: { type: [Boolean, Object], default: undefined },
+  // `renderer: 'auto'` switches to canvas above this mark count (default 2000).
+  autoThreshold: { type: Number, default: undefined },
+  // Streaming ring buffer cap for `data` (appendData/prependData drop from the opposite end).
+  maxPoints: { type: Number, default: undefined },
+  // Cap on rendered data-table rows (default 1000; full data stays in toCSV()).
+  dataTableMaxRows: { type: Number, default: undefined },
 };
 
 function optionsFrom(target, props, emit) {
@@ -128,6 +218,38 @@ function optionsFrom(target, props, emit) {
     dataTable: props.dataTable,
     ariaRoleDescription: props.ariaRoleDescription,
     role: props.svgRole,
+    yScale: props.yScale,
+    yScaleRight: props.yScaleRight,
+    yAxisRight: props.yAxisRight,
+    axis: props.axis,
+    xTickCount: props.xTickCount,
+    timeTicks: props.timeTicks,
+    curve: props.curve,
+    connectNulls: props.connectNulls,
+    stack: props.stack,
+    zoom: props.zoom,
+    crosshair: props.crosshair,
+    animation: props.animation,
+    locale: props.locale,
+    direction: props.direction,
+    palette: props.palette,
+    legendToggle: props.legendToggle,
+    r: props.r,
+    bins: props.bins,
+    thresholds: props.thresholds,
+    open: props.open,
+    high: props.high,
+    low: props.low,
+    close: props.close,
+    values: props.values,
+    colorScale: props.colorScale,
+    min: props.min,
+    max: props.max,
+    renderer: props.renderer,
+    decimation: props.decimation,
+    autoThreshold: props.autoThreshold,
+    maxPoints: props.maxPoints,
+    dataTableMaxRows: props.dataTableMaxRows,
     // Forward the core's mark-click callbacks as the Vue emit family. Passing
     // all three unconditionally is safe: the core only fires the callback
     // relevant to the rendered chart type (bars → onBarClick, points →
@@ -152,7 +274,7 @@ export const VdChart = defineComponent({
     expose({ refresh: () => instance?.render() });
 
     const create = () => {
-      const factory = FACTORIES[props.type] || BarChart;
+      const factory = resolveFactory(props.type);
       currentType = props.type;
       instance = factory(optionsFrom(el.value, props, emit));
     };
@@ -210,6 +332,38 @@ export const VdChart = defineComponent({
         props.dataTable,
         props.ariaRoleDescription,
         props.svgRole,
+        props.yScale,
+        props.yScaleRight,
+        props.yAxisRight,
+        props.axis,
+        props.xTickCount,
+        props.timeTicks,
+        props.curve,
+        props.connectNulls,
+        props.stack,
+        props.zoom,
+        props.crosshair,
+        props.animation,
+        props.locale,
+        props.direction,
+        props.palette,
+        props.legendToggle,
+        props.r,
+        props.bins,
+        props.thresholds,
+        props.open,
+        props.high,
+        props.low,
+        props.close,
+        props.values,
+        props.colorScale,
+        props.min,
+        props.max,
+        props.renderer,
+        props.decimation,
+        props.autoThreshold,
+        props.maxPoints,
+        props.dataTableMaxRows,
       ],
       () => {
         if (!instance) return;
@@ -268,3 +422,44 @@ export const VdAreaChart = typed('VdAreaChart', 'area');
 export const VdScatterChart = typed('VdScatterChart', 'scatter');
 export const VdDonutChart = typed('VdDonutChart', 'donut');
 export const VdPieChart = typed('VdPieChart', 'pie');
+
+/**
+ * Composable wrapper over the core factories: bind the returned `el` to a
+ * `<div>` and the chart is created on mount and destroyed on unmount.
+ *
+ *   const { el, instance, update, refresh, destroy } = useChart({ type: 'bar', data });
+ *   // template: <div ref="el"></div>
+ *
+ * Thin wrapper over the core — no new reactivity model. `type` resolves
+ * through the chart-type registry (built-ins + `registerChartType` plugins),
+ * falling back to `BarChart` for unknown types, exactly like `<VdChart>`.
+ */
+export function useChart(options) {
+  const el = ref(null);
+  let instance = null;
+
+  onMounted(() => {
+    if (typeof window === 'undefined' || !el.value) return;
+    instance = createChart(options.type, { ...options, target: el.value });
+  });
+
+  onBeforeUnmount(() => {
+    if (instance) {
+      instance.destroy();
+      instance = null;
+    }
+  });
+
+  return {
+    el,
+    instance: () => instance,
+    update: (nextOptions) => instance?.update(nextOptions),
+    refresh: () => instance?.render(),
+    destroy: () => {
+      if (instance) {
+        instance.destroy();
+        instance = null;
+      }
+    },
+  };
+}

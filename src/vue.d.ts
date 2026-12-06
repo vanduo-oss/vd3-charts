@@ -1,13 +1,33 @@
-import type { DefineComponent } from 'vue';
+import type { DefineComponent, Ref } from 'vue';
 import type {
+  AnimationOptions,
   Annotation,
+  AreaChartOptions,
+  BarChartOptions,
+  CartesianChartOptions,
+  ChartInstance,
   ChartMargin,
+  ChartRenderer,
+  ChartTypeDefinition,
   ClickEvent,
   ColorOption,
+  CurveType,
   DataLabelsOption,
+  DecimationOptions,
+  Direction,
   LegendOptions,
+  LineChartOptions,
+  PaletteOption,
+  PieChartOptions,
+  RendererName,
+  RightAxisOptions,
+  ScatterChartOptions,
   Series,
+  StackOption,
+  TimeTicksMode,
   TooltipOption,
+  YScaleType,
+  ZoomOptions,
 } from './core';
 
 export type {
@@ -20,6 +40,15 @@ export type {
   Annotation,
   ChartMargin,
   ClickEvent,
+  RightAxisOptions,
+  ZoomOptions,
+  AnimationOptions,
+  YScaleType,
+  CurveType,
+  TimeTicksMode,
+  Direction,
+  PaletteOption,
+  StackOption,
 } from './core';
 
 /** Methods exposed by every chart component through a template ref. */
@@ -28,7 +57,29 @@ export interface VdChartExposed {
   refresh(): void;
 }
 
-export type VdChartType = 'bar' | 'line' | 'area' | 'scatter' | 'donut' | 'pie';
+/**
+ * Chart kind. The six built-ins plus every plugin type registered from
+ * `src/types/*` (gauge, heatmap, boxplot, candlestick, histogram, waterfall,
+ * funnel, radar, bubble, combo). Custom `registerChartType` kinds are typed as
+ * `string`; unknown values fall back to `'bar'` at runtime.
+ */
+export type VdChartType =
+  | 'bar'
+  | 'line'
+  | 'area'
+  | 'scatter'
+  | 'donut'
+  | 'pie'
+  | 'gauge'
+  | 'heatmap'
+  | 'boxplot'
+  | 'candlestick'
+  | 'histogram'
+  | 'waterfall'
+  | 'funnel'
+  | 'radar'
+  | 'bubble'
+  | 'combo';
 
 export type VdChartAccessor = string | ((row: Record<string, unknown>) => unknown);
 
@@ -118,6 +169,68 @@ export interface VdChartProps {
   ariaRoleDescription?: string;
   /** Override the inner SVG graphics role without consuming the root `role` attribute. */
   svgRole?: string;
+  // --- v2 capabilities (all default to 1.x behavior) ---
+  /** Vertical scale type (default `'linear'`). */
+  yScale?: YScaleType;
+  /** Scale type for the secondary right axis. */
+  yScaleRight?: YScaleType;
+  /** Secondary right y axis config; series bind with `series[].axis = 'right'`. */
+  yAxisRight?: RightAxisOptions;
+  /** Implicit single series' axis side. */
+  axis?: 'left' | 'right';
+  /** Target number of x ticks; on time axes selects calendar intervals. */
+  xTickCount?: number;
+  /** Time tick mode: `'calendar'` or `'linear'` (1.x epoch ticks). */
+  timeTicks?: TimeTicksMode;
+  /** Line/area curve smoothing (default `'linear'`). */
+  curve?: CurveType;
+  /** Bridge null y gaps (default `true` = 1.x). */
+  connectNulls?: boolean;
+  /** Stack bar/area series: `true`, `'percent'`, or a group key. */
+  stack?: StackOption;
+  /** Zoom interaction (brush/wheel/keyboard) + `instance.resetZoom()`. */
+  zoom?: ZoomOptions;
+  /** Crosshair + shared nearest-x tooltip. */
+  crosshair?: boolean;
+  /** WAAPI mark animation; `false` (default) renders instantly. */
+  animation?: boolean | AnimationOptions;
+  /** BCP-47 locale for all Intl output. */
+  locale?: string;
+  /** Layout direction. */
+  direction?: Direction;
+  /** Categorical palette: `'default'`, `'colorblind'`, or per-index colors. */
+  palette?: PaletteOption;
+  /** Legend click-toggle (alias for `legend: { toggle: true }`). */
+  legendToggle?: boolean;
+  /** Bubble radius accessor. */
+  r?: VdChartAccessor;
+  /** Histogram bins: count or thresholds. */
+  bins?: number | number[];
+  /** Gauge thresholds. */
+  thresholds?: Array<{ value: number; color?: string }>;
+  /** Candlestick OHLC accessors. */
+  open?: VdChartAccessor;
+  high?: VdChartAccessor;
+  low?: VdChartAccessor;
+  close?: VdChartAccessor;
+  /** Boxplot raw values accessor. */
+  values?: VdChartAccessor;
+  /** Heatmap sequential color scale `[low, high]`. */
+  colorScale?: [string, string];
+  /** Gauge min/max overrides. */
+  min?: number;
+  max?: number;
+  // --- v2 performance (all default to 1.x behavior) ---
+  /** Marks-layer renderer: `'svg'` (default) | `'canvas'` | `'auto'`. */
+  renderer?: RendererName | (string & {});
+  /** LTTB decimation for line/area/scatter above the threshold; `false` disables. */
+  decimation?: false | DecimationOptions;
+  /** `renderer: 'auto'` switches to canvas above this mark count (default 2000). */
+  autoThreshold?: number;
+  /** Streaming ring-buffer cap for `data` (appendData/prependData). */
+  maxPoints?: number;
+  /** Cap on rendered data-table rows (default 1000; full data stays in toCSV()). */
+  dataTableMaxRows?: number;
 }
 
 /**
@@ -205,3 +318,45 @@ export declare const VdPieChart: DefineComponent<
   VdChartEmits
 >;
 /* eslint-enable @typescript-eslint/no-empty-object-type */
+
+/** `target` is supplied by the composable's `el`; everything else is a core option. */
+type WithoutTarget<T> = T extends unknown ? Omit<T, 'target'> : never;
+
+/** Options accepted by `useChart` — any chart's options plus `type` and `renderer`. */
+export type UseChartOptions<T = Record<string, unknown>> = (
+  | WithoutTarget<CartesianChartOptions<T>>
+  | WithoutTarget<BarChartOptions<T>>
+  | WithoutTarget<LineChartOptions<T>>
+  | WithoutTarget<AreaChartOptions<T>>
+  | WithoutTarget<ScatterChartOptions<T>>
+  | WithoutTarget<PieChartOptions<T>>
+) & {
+  /** Chart type: built-in or registered via `registerChartType`; unknown types fall back to bar. */
+  type?: string;
+  /** Marks-layer renderer name (default `'svg'`; `'canvas'` / `'auto'` need the root or vue entry). */
+  renderer?: RendererName | (string & {});
+};
+
+/** Handle returned by `useChart`. */
+export interface UseChartHandle {
+  /** Bind to a `<div ref="el">`; the chart renders into it on mount. */
+  el: Ref<HTMLElement | null>;
+  /** The live core instance (null before mount / after destroy). */
+  instance(): ChartInstance | null;
+  /** Merge new options into the instance and re-render. */
+  update(options?: Record<string, unknown>): void;
+  /** Re-render in place. */
+  refresh(): void;
+  /** Destroy the instance (also runs automatically on unmount). */
+  destroy(): void;
+}
+
+/**
+ * Composable wrapper over the core factories. Bind `el` to a div; the chart
+ * is created on mount (`createChart(options.type, …)`) and destroyed on
+ * unmount.
+ */
+export function useChart<T = Record<string, unknown>>(options: UseChartOptions<T>): UseChartHandle;
+
+// Re-exported for convenience from the vue entry.
+export type { ChartInstance, ChartRenderer, ChartTypeDefinition };
