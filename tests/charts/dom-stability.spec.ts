@@ -6,7 +6,7 @@
 // produce byte-identical DOM (vd-chart-* classes, attributes, structure).
 // Only auto-incremented ids (vd-chart-clip/title/desc-N) are normalized.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   AreaChart,
@@ -38,9 +38,21 @@ function track(chart: ChartInstance): ChartInstance {
   return chart;
 }
 
+let prevTz: string | undefined;
+
+beforeEach(() => {
+  prevTz = process.env.TZ;
+  process.env.TZ = 'Europe/Helsinki';
+});
+
 afterEach(() => {
   instances.splice(0).forEach((chart) => chart.destroy());
   document.body.replaceChildren();
+  if (prevTz === undefined) {
+    delete process.env.TZ;
+  } else {
+    process.env.TZ = prevTz;
+  }
 });
 
 const CASES: Array<[string, (target: HTMLDivElement) => void]> = [
