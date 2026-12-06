@@ -84,3 +84,37 @@ hooks `on/off('beforeRender' | 'afterRender' | 'beforeUpdate' | 'destroy')`, a
 `renderer` option (`'svg'` default, `setRenderer(name)`, `hitTest(x, y)`), and
 the chart-type registry `registerChartType` / `unregisterChartType` /
 `getChartType` / `listChartTypes` / `createChart(type, options)`.
+
+## Performance (large datasets)
+
+v2 performance props (all optional, 1.x defaults unchanged): `renderer`
+(`'svg'` default | `'canvas'` | `'auto'`), `autoThreshold` (default 2000),
+`decimation` (`false` | `{ threshold? }`, default 2000), `maxPoints`, and
+`dataTableMaxRows` (default 1000). `renderer: 'canvas'` draws only the marks
+layer on a DPR-aware canvas (chrome/tooltip/table stay SVG/DOM; keyboard focus
+uses an SVG focus ring over `instance.getMarks()`); `'auto'` picks canvas when
+the mark count exceeds `autoThreshold` and re-evaluates on `update()`. The
+canvas renderer is registered in the root and `./vue` entries — the minimal
+`./core` entry stays svg-only. Streaming: `instance.appendData(rows)` /
+`instance.prependData(rows)` with a `maxPoints` ring buffer. Line/area/scatter
+above the decimation threshold draw an LTTB path (first/last + global peak
+kept); tooltips map to the nearest original point.
+
+**Measurement methodology** (numbers below are measured, not asserted in unit
+tests — jsdom is not a browser): budgets live in `tests/e2e/perf.spec.ts`
+(Playwright, Chromium, built `dist/`, fixture `tests/e2e/fixtures/perf.html`)
+as 5-trial medians of `performance.now()` around `update()` plus a 200-iteration
+`hitTest()` loop, asserting median < budget and p95 ≤ budget; size budgets are
+gzip per dist entry in `scripts/check-size.mjs`, both wired into
+`pnpm run release:check`. Run them with `pnpm build && pnpm test:e2e`.
+
+**Measured numbers** (this machine, Chromium, 800×420 line chart, built dist,
+5-trial median / p95 of `update()`): svg 10k points **25.2 / 25.9 ms**
+(budget 1500); `auto` → canvas at 10k **11.8 / 15.3 ms** (budget 400); `auto` →
+canvas at 100k **37.8 / 50.0 ms** (budget 400); canvas 100k `hitTest()`
+**≈0.000 ms median, 0.100 ms p95** over 200 calls (budget 16). Gzip sizes:
+index.js 48.0 KB, core.js 41.5 KB, vue.js 46.7 KB, css 1.9 KB (budgets in
+`scripts/check-size.mjs`). Internal costs removed by the refactor: 7×N
+per-mark listeners (now one delegated set on the marks group) and full
+`innerHTML` mark rebuilds per update (now keyed in-place updates); the sr-only
+data table renders at most 1000 rows by default.

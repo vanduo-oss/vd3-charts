@@ -68,6 +68,14 @@ export type PaletteOption = 'default' | 'colorblind' | string[];
 export type StackOption =
   boolean | 'percent' | string | ((series: Series, index: number) => string);
 
+/** Marks-layer renderer: `'svg'` (default, always available), `'canvas'`, or `'auto'`. */
+export type RendererName = 'svg' | 'canvas' | 'auto';
+/** LTTB decimation options for line/area/scatter above the threshold. */
+export interface DecimationOptions {
+  /** In-view points above this count are LTTB-downsampled for drawing (default 2000). */
+  threshold?: number;
+}
+
 export type ChartMargin = number | { top?: number; right?: number; bottom?: number; left?: number };
 
 /** Context object passed to a function `tooltip`. */
@@ -139,8 +147,14 @@ export interface BaseChartOptions<T = Row> {
   target: string | Element;
   /** Chart type resolved through the registry (used by `createChart` / `useChart`). */
   type?: string;
-  /** Active renderer name (default `'svg'`). Unknown names fall back to `'svg'`. */
-  renderer?: string;
+  /**
+   * Marks-layer renderer: `'svg'` (default), `'canvas'` (marks on a DPR-aware
+   * canvas, chrome stays SVG/DOM), or `'auto'` (canvas when the mark count
+   * exceeds `autoThreshold`). Unknown names fall back to `'svg'` with a warning.
+   * The `'canvas'` renderer ships in the root and `./vue` entries; the minimal
+   * `./core` entry is svg-only.
+   */
+  renderer?: RendererName | (string & {});
   data?: T[];
   title?: string;
   description?: string;
@@ -158,6 +172,23 @@ export interface BaseChartOptions<T = Row> {
   dataLabels?: boolean | DataLabelsOption;
   /** Accessible data table fallback for screen readers (WCAG 1.1.1). Set `false` to disable or `'visible'` to display visually. Default is `true` (visually hidden). */
   dataTable?: boolean | 'visible';
+  /**
+   * Cap on rendered data-table rows (default 1000) — the sr-only table stops
+   * being useful beyond that and dominates render time on huge datasets; the
+   * full data stays available via `instance.toCSV()`. `0` disables the cap.
+   */
+  dataTableMaxRows?: number;
+  /**
+   * LTTB decimation for line/area/scatter: above `decimation.threshold`
+   * (default 2000) in-view points, the drawn path/marks are downsampled while
+   * tooltip/click map back to the nearest original point and the data table
+   * keeps all rows. `false` disables. Below the threshold nothing changes.
+   */
+  decimation?: false | DecimationOptions;
+  /** `renderer: 'auto'` switches to canvas above this mark count (default 2000). */
+  autoThreshold?: number;
+  /** Streaming ring-buffer cap for `data` (appendData/prependData drop from the opposite end). */
+  maxPoints?: number;
   /** Custom ARIA role description override for the chart root (defaults to `${kind} chart`). */
   ariaRoleDescription?: string;
   /** Override the SVG WAI-ARIA graphics role (defaults to `graphics-document document`). */
@@ -307,10 +338,22 @@ export interface ChartInstance {
   on(event: ChartLifecycleHook, fn: (instance: ChartInstance) => void): () => void;
   /** Remove a lifecycle hook listener. Returns `true` when one was removed. */
   off(event: ChartLifecycleHook, fn: (instance: ChartInstance) => void): boolean;
-  /** Switch the active renderer by name and re-render. Unknown names warn and are ignored. */
+  /** Switch the active renderer by name (`'svg'` | `'canvas'` | `'auto'`) and re-render. Unknown names warn and are ignored. */
   setRenderer(name: string): ChartInstance;
-  /** Pointer hit test delegated to the active renderer. */
+  /** Pointer hit test delegated to the active renderer (client coords). */
   hitTest(x: number, y: number): RendererHitTest | null;
+  /**
+   * The logical mark list: `[data-vd-mark-key]` elements in svg mode, mark
+   * descriptors (or one per original point for path-only series) in canvas
+   * mode. Drives the SVG focus ring in canvas mode.
+   */
+  getMarks(): Array<Element | MarkDescriptor>;
+  /** Approximate mark count (total data rows) — drives `renderer: 'auto'`. */
+  estimateMarkCount(): number;
+  /** Append rows to `data` and re-render (keyed partial update; `maxPoints` drops from the front). */
+  appendData(rows: Row[], opts?: { maxPoints?: number }): ChartInstance;
+  /** Prepend rows to `data` and re-render (`maxPoints` drops from the trailing end). */
+  prependData(rows: Row[], opts?: { maxPoints?: number }): ChartInstance;
   /** Clear the zoom view (brush/wheel/keyboard) and re-render with the full domain. */
   resetZoom(): ChartInstance;
   /** Standalone SVG string of the chart with the resolved theme inlined. */
@@ -322,8 +365,25 @@ export interface ChartInstance {
 }
 
 export interface RendererHitTest {
-  element: Element;
+  element: Element | null;
   key: string | null;
+  /** Hit datum / index (canvas renderer: the nearest original point). */
+  datum?: unknown;
+  index?: number;
+  /** Tooltip context of the hit mark (canvas renderer). */
+  context?: TooltipContext;
+}
+
+/** A canvas-mode logical mark (descriptor collected instead of an SVG node). */
+export interface MarkDescriptor {
+  tag: string;
+  attrs: Record<string, string>;
+  key: string | null;
+  context: TooltipContext | null;
+  fallback: string | null;
+  click: { handler: (e: ClickEvent) => void; datum: unknown; index: number } | null;
+  hit: { x: number; y: number; r: number } | null;
+  interactive: boolean;
 }
 
 /**
@@ -372,6 +432,24 @@ export function unregisterRenderer(name: string): boolean;
 export function getRenderer(name: string): ChartRenderer | undefined;
 export function listRenderers(): string[];
 export const svgRenderer: ChartRenderer;
+
+/** Default mark count above which `renderer: 'auto'` switches to canvas (2000). */
+export const DEFAULT_AUTO_THRESHOLD: number;
+/** Default LTTB decimation threshold for line/area/scatter (2000 in-view points). */
+export const DEFAULT_DECIMATION_THRESHOLD: number;
+/** Resolve the `decimation` option to a threshold, or `null` when off. */
+export function resolveDecimationThreshold(
+  decimation: false | DecimationOptions | undefined,
+): number | null;
+/** LTTB indices into `points` (at most `threshold`, first/last + global y extrema kept). */
+export function lttbIndices(points: Array<{ x: number; y: number }>, threshold: number): number[];
+/** LTTB-downsample `{ x, y }[]` to at most `threshold` points (input order preserved). */
+export function lttb<T extends { x: number; y: number }>(points: T[], threshold: number): T[];
+/** Apply the `decimation` option to a point list (unchanged when off or below threshold). */
+export function decimatePoints<T extends { x: number; y: number }>(
+  points: T[],
+  decimation: false | DecimationOptions | undefined,
+): T[];
 
 export function BarChart<T = Row>(options: BarChartOptions<T>): ChartInstance;
 export function LineChart<T = Row>(options: LineChartOptions<T>): ChartInstance;

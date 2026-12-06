@@ -13,11 +13,13 @@ import type {
   ColorOption,
   CurveType,
   DataLabelsOption,
+  DecimationOptions,
   Direction,
   LegendOptions,
   LineChartOptions,
   PaletteOption,
   PieChartOptions,
+  RendererName,
   RightAxisOptions,
   ScatterChartOptions,
   Series,
@@ -218,6 +220,17 @@ export interface VdChartProps {
   /** Gauge min/max overrides. */
   min?: number;
   max?: number;
+  // --- v2 performance (all default to 1.x behavior) ---
+  /** Marks-layer renderer: `'svg'` (default) | `'canvas'` | `'auto'`. */
+  renderer?: RendererName | (string & {});
+  /** LTTB decimation for line/area/scatter above the threshold; `false` disables. */
+  decimation?: false | DecimationOptions;
+  /** `renderer: 'auto'` switches to canvas above this mark count (default 2000). */
+  autoThreshold?: number;
+  /** Streaming ring-buffer cap for `data` (appendData/prependData). */
+  maxPoints?: number;
+  /** Cap on rendered data-table rows (default 1000; full data stays in toCSV()). */
+  dataTableMaxRows?: number;
 }
 
 /**
@@ -320,8 +333,8 @@ export type UseChartOptions<T = Record<string, unknown>> = (
 ) & {
   /** Chart type: built-in or registered via `registerChartType`; unknown types fall back to bar. */
   type?: string;
-  /** Renderer name (default `'svg'`). */
-  renderer?: string;
+  /** Marks-layer renderer name (default `'svg'`; `'canvas'` / `'auto'` need the root or vue entry). */
+  renderer?: RendererName | (string & {});
 };
 
 /** Handle returned by `useChart`. */

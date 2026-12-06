@@ -4,6 +4,14 @@
  * exports only.
  */
 
+import type { ChartRenderer } from './core';
+
+/**
+ * The canvas marks-layer renderer (`renderer: 'canvas'` / `'auto'`), registered
+ * by this entry on import. The minimal `./core` entry stays svg-only.
+ */
+export declare const canvasRenderer: ChartRenderer;
+
 export {
   VdChart,
   VdBarChart,
@@ -62,6 +70,12 @@ export {
   arcPath,
   resolveTheme,
   VD_CHARTS_VERSION,
+  DEFAULT_AUTO_THRESHOLD,
+  DEFAULT_DECIMATION_THRESHOLD,
+  decimatePoints,
+  lttb,
+  lttbIndices,
+  resolveDecimationThreshold,
 } from './core';
 export type {
   Row,
@@ -106,4 +120,7 @@ export type {
   PaletteOption,
   StackOption,
   PluginChartOptions,
+  RendererName,
+  DecimationOptions,
+  MarkDescriptor,
 } from './core';

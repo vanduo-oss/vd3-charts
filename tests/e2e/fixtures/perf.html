@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vd3-charts perf budgets</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/dist/vd3-charts.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: system-ui, sans-serif;
+        background: #ffffff;
+      }
+      .chart {
+        width: 800px;
+        height: 420px;
+        margin-bottom: 24px;
+      }
+    </style>
+    <script type="importmap">
+      { "imports": { "vue": "/node_modules/vue/dist/vue.esm-browser.js" } }
+    </script>
+  </head>
+  <body>
+    <script type="module">
+      import { LineChart } from '/dist/index.js';
+
+      // Deterministic pseudo-random series (seeded LCG) — same data every run.
+      function lcg(seed) {
+        let s = seed >>> 0;
+        return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+      }
+      function series(n) {
+        const rnd = lcg(42);
+        return Array.from({ length: n }, (_, i) => ({
+          x: i,
+          y: Math.sin(i / 97) * 50 + rnd() * 100,
+        }));
+      }
+
+      window.charts = {};
+
+      // Create a line chart; returns creation info (createMs is NOT budgeted —
+      // budgets measure update() and hit-test, per the perf spec).
+      window.__make = (id, n, renderer, extra = {}) => {
+        const host = document.createElement('div');
+        host.className = 'chart';
+        host.id = id;
+        document.body.appendChild(host);
+        const t0 = performance.now();
+        const chart = LineChart({
+          target: host,
+          data: series(n),
+          x: 'x',
+          y: 'y',
+          renderer,
+          width: 800,
+          height: 420,
+          title: id,
+          ...extra,
+        });
+        window.charts[id] = chart;
+        return {
+          createMs: performance.now() - t0,
+          renderer: chart.renderer,
+          marks: chart.getMarks().length,
+          hasCanvas: !!host.querySelector('canvas.vd-chart-canvas'),
+          svgPoints: host.querySelectorAll('circle.vd-chart-point').length,
+        };
+      };
+
+      // 5-trial update() render timings (ms per trial).
+      window.__measureUpdate = (id, trials = 5) => {
+        const chart = window.charts[id];
+        const out = [];
+        for (let i = 0; i < trials; i += 1) {
+          const t0 = performance.now();
+          chart.update({});
+          out.push(performance.now() - t0);
+        }
+        return out;
+      };
+
+      // Client coords of the i-th logical mark (svg coords → client via the svg rect).
+      window.__pointClient = (id, i = 0) => {
+        const chart = window.charts[id];
+        const marks = chart.getMarks();
+        const m = marks[Math.max(0, Math.min(i, marks.length - 1))];
+        const hit = m.hit || { x: Number(m.attrs?.cx ?? 0), y: Number(m.attrs?.cy ?? 0) };
+        const svg = chart.target.querySelector('svg');
+        const r = svg.getBoundingClientRect();
+        const sx = r.width ? chart.size.width / r.width : 1;
+        const sy = r.height ? chart.size.height / r.height : 1;
+        return { x: r.left + hit.x * sx, y: r.top + hit.y * sy };
+      };
+
+      // Per-call hitTest() timings at a real mark position (ms per call).
+      window.__measureHit = (id, iterations = 200) => {
+        const chart = window.charts[id];
+        const marks = chart.getMarks();
+        const p = window.__pointClient(id, Math.floor(marks.length / 2));
+        const out = [];
+        for (let i = 0; i < iterations; i += 1) {
+          const t0 = performance.now();
+          const hit = chart.hitTest(p.x, p.y);
+          out.push(performance.now() - t0);
+          if (!hit) throw new Error('expected a hit at the mark position');
+        }
+        return out;
+      };
+
+      // Count painted (non-transparent) pixels of the canvas marks layer.
+      window.__canvasNonBlank = (id) => {
+        const canvas = document.querySelector(`#${id} canvas.vd-chart-canvas`);
+        if (!canvas) return { error: 'no-canvas', painted: 0, w: 0, h: 0 };
+        const c2 = document.createElement('canvas');
+        c2.width = canvas.width;
+        c2.height = canvas.height;
+        const ctx = c2.getContext('2d');
+        ctx.drawImage(canvas, 0, 0);
+        const px = ctx.getImageData(0, 0, c2.width, c2.height).data;
+        let painted = 0;
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 0) painted += 1;
+        return { painted, w: canvas.width, h: canvas.height };
+      };
+
+      window.__ready = true;
+    </script>
+  </body>
+</html>

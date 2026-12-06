@@ -8,6 +8,8 @@ const steps = [
   ['pnpm', ['run', 'stylelint']],
   ['pnpm', ['test']],
   ['pnpm', ['run', 'build']],
+  // Gzip budgets per dist entry — a breach fails here, before pack-smoke.
+  ['node', ['scripts/check-size.mjs']],
   ['pnpm', ['run', 'test:skills']],
   ['pnpm', ['run', 'test:types']],
   ['pnpm', ['run', 'test:e2e']],
