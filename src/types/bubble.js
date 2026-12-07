@@ -108,6 +108,9 @@ function renderBubble(instance) {
   const xText = (row) =>
     xInfo.type === 'linear' ? fmt.number(Number(xInfo.mapValue(row.x))) : formatCategory(row.x);
   allRows.forEach((row) => {
+    // Null y is a gap, not zero (yScale(null) === yScale(0) — REG-02): skip
+    // the bubble entirely instead of drawing a phantom circle at the baseline.
+    if (!isFiniteNumber(row.y)) return;
     const cx = mapX(xInfo, row.x);
     const cy = yScale(row.y);
     if (!isFiniteNumber(cx) || !isFiniteNumber(cy)) return;

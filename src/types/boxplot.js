@@ -88,6 +88,8 @@ function renderBoxplot(instance) {
   }
 
   const categories = unique(boxes.map((b) => b.label));
+  // RTL mirrors the horizontal axis: categories run right-to-left.
+  if (shell.rtl) categories.reverse();
   const allValues = boxes.flatMap((b) => [b.min, b.q1, b.median, b.q3, b.max]);
   const xScale = scaleBand({ domain: categories, range: [plot.left, plot.right], padding: 0.3 });
   const yScales = buildYScales(

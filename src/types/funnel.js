@@ -115,28 +115,53 @@ function renderFunnel(instance) {
         ),
       );
     } else {
+      // The label doesn't fit inside the trapezoid. Moving it outside only
+      // helps when the outside room fits MORE characters than the inside —
+      // on wide top stages of a narrow plot the outside room can be ~12 px
+      // (truncating to "O…"), so the label stays INSIDE and truncates to the
+      // usable trapezoid width instead.
       const maxHalf = Math.max(topHalf, bottomHalf);
       const rightRoom = plot.right - (cx + maxHalf + 6);
       const leftRoom = cx - maxHalf - 6 - plot.left;
       const outsideRight = rightRoom >= leftRoom;
       const room = Math.max(0, (outsideRight ? rightRoom : leftRoom) - 4);
-      const maxChars = Math.max(2, Math.floor(room / CHAR_W_LABEL));
-      append(
-        svg,
-        setText(
-          svgEl('text', {
-            class: 'vd-chart-funnel-label vd-chart-funnel-label-outside',
-            x: outsideRight ? cx + maxHalf + 6 : cx - maxHalf - 6,
-            y: labelY,
-            fill: theme.textColor,
-            'font-size': 11,
-            'font-weight': 600,
-            'text-anchor': outsideRight ? 'start' : 'end',
-            'aria-hidden': 'true',
-          }),
-          truncate(text, maxChars),
-        ),
-      );
+      const outsideChars = Math.floor(room / CHAR_W_LABEL);
+      const insideChars = Math.max(2, Math.floor(usable / CHAR_W_LABEL));
+      if (outsideChars > insideChars) {
+        append(
+          svg,
+          setText(
+            svgEl('text', {
+              class: 'vd-chart-funnel-label vd-chart-funnel-label-outside',
+              x: outsideRight ? cx + maxHalf + 6 : cx - maxHalf - 6,
+              y: labelY,
+              fill: theme.textColor,
+              'font-size': 11,
+              'font-weight': 600,
+              'text-anchor': outsideRight ? 'start' : 'end',
+              'aria-hidden': 'true',
+            }),
+            truncate(text, Math.max(2, outsideChars)),
+          ),
+        );
+      } else {
+        append(
+          svg,
+          setText(
+            svgEl('text', {
+              class: 'vd-chart-funnel-label',
+              x: cx,
+              y: labelY,
+              fill: contrastFill(color, theme),
+              'font-size': 11,
+              'font-weight': 600,
+              'text-anchor': 'middle',
+              'aria-hidden': 'true',
+            }),
+            truncate(text, insideChars),
+          ),
+        );
+      }
     }
     prevValue = row.value;
   });

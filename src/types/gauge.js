@@ -145,13 +145,16 @@ function renderGauge(instance) {
     ),
   );
   if (options.label) {
+    // Keep the label baseline clear of the hub circle (r = 4 at cy): an 11 px
+    // label's ascender reaches ~8 px above its baseline, so the baseline must
+    // sit at least cy + 4 + 8 + 2 = cy + 14 below the hub center.
     append(
       svg,
       setText(
         svgEl('text', {
           class: 'vd-chart-gauge-label',
           x: cx,
-          y: cy + Math.min(14, Math.max(8, radius * 0.2)),
+          y: cy + Math.min(18, Math.max(14, radius * 0.2 + 6)),
           fill: theme.mutedTextColor,
           'font-size': 11,
           'text-anchor': 'middle',

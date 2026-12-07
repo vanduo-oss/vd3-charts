@@ -106,6 +106,8 @@ function renderCombo(instance) {
     const baseline = yScale(Math.min(Math.max(0, yInfo.domain[0]), yInfo.domain[1]));
     const fill = seriesColor(series, theme);
     series.rows.forEach((row) => {
+      // Null y is a gap, not zero (yScale(null) === yScale(0) — REG-02).
+      if (!isFiniteNumber(row.y)) return;
       const groupX = xScale(String(row.x)) + (innerScale ? innerScale(series.name) : 0);
       const width = innerScale ? innerScale.bandwidth() : xScale.bandwidth() * 0.7;
       const x = innerScale ? groupX : groupX + (xScale.bandwidth() - width) / 2;
@@ -170,14 +172,21 @@ function renderCombo(instance) {
         xValue: row.x,
         yValue: row.y,
         x: xScale(String(row.x)) + xScale.bandwidth() / 2,
-        y: yScale(row.y),
+        // Map non-finite y to a null POINT (not yScale(null) === yScale(0)):
+        // linePath splits the path at nulls when connectNulls is false and
+        // bridges them otherwise, instead of plunging the line to zero.
+        y: isFiniteNumber(row.y) ? yScale(row.y) : null,
       }))
-      .filter((p) => isFiniteNumber(p.x) && isFiniteNumber(p.y));
+      .filter((p) => isFiniteNumber(p.x));
     append(
       group,
       svgEl('path', {
         class: 'vd-chart-line-path vd-chart-combo-line',
-        d: linePath(points, typeof options.curve === 'string' ? options.curve : 'linear'),
+        d: linePath(
+          points,
+          typeof options.curve === 'string' ? options.curve : 'linear',
+          options.connectNulls !== false,
+        ),
         fill: 'none',
         stroke,
         'stroke-width': options.strokeWidth || 2,
@@ -187,6 +196,7 @@ function renderCombo(instance) {
       }),
     );
     points.forEach((point) => {
+      if (!isFiniteNumber(point.y)) return;
       const circle = svgEl('circle', {
         class: 'vd-chart-point vd-chart-combo-point',
         cx: point.x,

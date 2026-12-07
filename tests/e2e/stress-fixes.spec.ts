@@ -131,10 +131,8 @@ test.describe('v2.0.1 stress-audit fixes — built dist, real text metrics', () 
       for (let j = i + 1; j < res.ticks.length; j += 1) {
         const b = res.ticks[j];
         if (a.rotate && b.rotate) {
-          // parallel -35° labels: anchor spacing dx gives perpendicular
-          // separation dx * sin(35°) >= 15.9 * 0.574 ≈ 9.1px… use the anchor
-          // grid directly (>= 16px apart → >= 9.1px perpendicular, glyph-safe)
-          expect(Math.abs(a.ax - b.ax)).toBeGreaterThanOrEqual(15.9);
+          // vertical (-90°) labels: 22px anchor grid, AABB ~13.5px wide → no overlap
+          expect(Math.abs(a.ax - b.ax)).toBeGreaterThanOrEqual(21.9);
         } else {
           expect(overlap(a, b)).toBe(0);
         }

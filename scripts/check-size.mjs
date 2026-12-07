@@ -11,6 +11,11 @@
 // palette precedence, strict date detection, plugin prop parity, canvas
 // export/clip) added ~0.6–1.2 KB gzip per entry — index/vue 52→54 KB,
 // core 45→47 KB.
+// 2.0.2 bump (deliberate): REG-01..REG-04 + residual fixes (base-margin layout
+// recompute, null-y guards, vertical -90° rotated ticks, two-way donut legend,
+// title ellipsis, funnel/gauge label placement, RTL parity, strict month-name
+// date detection, data-label hideOverlap) added ~0.8–1.4 KB gzip per entry —
+// core 47→48 KB, index/vue 54→55 KB.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -22,14 +27,14 @@ const root = process.cwd();
 // file -> { budgetBytes, note }
 const KB = 1024;
 const BUDGETS = [
-  // design 2.0.0 target: 30 KB gzip; 1.2.1+v2-perf ≈ 48 KB, v2.0.1 ≈ 52.2 KB
-  { file: 'dist/index.js', budget: 54 * KB },
-  { file: 'dist/index.cjs', budget: 54 * KB },
-  // design 2.0.0 target: 26 KB gzip; 1.2.1+v2-perf ≈ 41.5 KB, v2.0.1 ≈ 45.7 KB
-  { file: 'dist/core.js', budget: 47 * KB },
-  { file: 'dist/core.cjs', budget: 47 * KB },
-  { file: 'dist/vue.js', budget: 54 * KB },
-  { file: 'dist/vue.cjs', budget: 54 * KB },
+  // design 2.0.0 target: 30 KB gzip; 1.2.1+v2-perf ≈ 48 KB, v2.0.1 ≈ 52.2 KB, v2.0.2 ≈ 53.8 KB
+  { file: 'dist/index.js', budget: 55 * KB },
+  { file: 'dist/index.cjs', budget: 55 * KB },
+  // design 2.0.0 target: 26 KB gzip; 1.2.1+v2-perf ≈ 41.5 KB, v2.0.1 ≈ 45.7 KB, v2.0.2 ≈ 47.1 KB
+  { file: 'dist/core.js', budget: 48 * KB },
+  { file: 'dist/core.cjs', budget: 48 * KB },
+  { file: 'dist/vue.js', budget: 55 * KB },
+  { file: 'dist/vue.cjs', budget: 55 * KB },
   // design target: 6 KB gzip; current ≈ 2 KB
   { file: 'dist/vd3-charts.css', budget: 6 * KB },
 ];

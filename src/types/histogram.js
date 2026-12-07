@@ -75,7 +75,10 @@ function renderHistogram(instance) {
     return;
   }
 
-  const labels = bins.map((b) => `${fmt.number(b.x0)}–${fmt.number(b.x1)}`);
+  // RTL mirrors the horizontal axis: bins run right-to-left (reverse the bins
+  // themselves so each bar keeps its own label).
+  const ordered = shell.rtl ? bins.slice().reverse() : bins;
+  const labels = ordered.map((b) => `${fmt.number(b.x0)}–${fmt.number(b.x1)}`);
   const xScale = scaleBand({ domain: labels, range: [plot.left, plot.right], padding: 0.08 });
   const yScales = buildYScales(
     instance,
@@ -104,7 +107,7 @@ function renderHistogram(instance) {
   const group = marksGroup(svg, 'vd-chart-histogram', 'histogram bins');
   const baseline = yScale(Math.min(Math.max(0, yScales.left.domain[0]), yScales.left.domain[1]));
   const dataLabels = dataLabelConfig(options);
-  bins.forEach((bin, index) => {
+  ordered.forEach((bin, index) => {
     const x = xScale(labels[index]);
     const y = yScale(bin.count);
     if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(baseline)) return;

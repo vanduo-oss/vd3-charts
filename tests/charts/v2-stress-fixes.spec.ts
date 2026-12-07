@@ -412,7 +412,7 @@ describe('x tick collision layout (LIB-04)', () => {
     const ticksX = Array.from(el.querySelectorAll('text.vd-chart-tick-x'));
     expect(ticksX.length).toBeLessThan(35); // thinned
     const rotated = ticksX.filter((t) =>
-      (t.getAttribute('transform') || '').includes('rotate(-35'),
+      (t.getAttribute('transform') || '').includes('rotate(-90'),
     );
     expect(rotated.length).toBeGreaterThan(0);
     // shown anchors are >= 16px apart
@@ -473,7 +473,7 @@ describe('x tick collision layout (LIB-04)', () => {
     );
     const ticksX = Array.from(el.querySelectorAll('text.vd-chart-tick-x'));
     expect(ticksX.length).toBeLessThan(20); // thinned
-    expect(ticksX.some((t) => (t.getAttribute('transform') || '').includes('rotate(-35'))).toBe(
+    expect(ticksX.some((t) => (t.getAttribute('transform') || '').includes('rotate(-90'))).toBe(
       true,
     ); // rotated
   });

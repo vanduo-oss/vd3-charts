@@ -2,6 +2,70 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
+## 2.0.2 — 2026-12-07
+
+Patch release fixing the four regressions (REG-01..REG-04) and the residual
+defects that the independent stress audit of 2.0.1 (v2.0.1) found. No API
+changes; rendering is unchanged for inputs that did not exhibit a defect.
+Regression coverage: `tests/charts/v2-regression-fixes.spec.ts`.
+
+### Fixed
+
+- **REG-01 — adaptive margins no longer oscillate on re-render.**
+  `ChartInstance.render()` now resets `layoutExtra` and recomputes the extras
+  against the new `instance.baseMargin` (the configured margin without extras),
+  with up to 3 bounded layout passes so simultaneous left/right + top/bottom
+  growth converges. Theme toggles, `update()`, resize, legend clicks and
+  `resetZoom()` now keep the same grown margins as the first render (previously
+  every even re-render collapsed `plot.top`/`plot.left` back to the base and
+  legend/ticks collided with marks or clipped).
+- **REG-02 — `y: null` is a gap, never zero.** Grouped multi-bar, combo
+  (bars and line points) and multi-series bubble now guard
+  `isFiniteNumber(row.y)` before calling the y scale (`yScale(null)` evaluated
+  to `yScale(0)` because `Number(null) === 0`), and combo line paths map nulls
+  to null points so `connectNulls: false` splits the line instead of plunging
+  it to the zero baseline.
+- **REG-03 — rotated X ticks never shoot into the plot.** All `-35°` rotated
+  ticks (including the first) use `text-anchor="end"`, which extends
+  down-and-left away from the plot; `computeLayoutExtra` additionally grows the
+  left margin by the first tick's `cos(35°) * width` leftward projection.
+  Rotated ticks are also thinned to >= 22 px spacing (22·sin35° ≈ 12.6 px
+  perpendicular baseline distance) so 11 px labels no longer graze.
+- **REG-04 — donut/pie `legend.toggle` is two-way.** Slice colors and legend
+  items are built from ALL rows (not just visible ones), so toggling a slice
+  off no longer deletes its legend item or shifts the remaining slices'
+  colors; hiding every slice renders the "No data" empty state while the full
+  legend stays rendered so items can be toggled back on.
+- **LIB-03 residual** — data labels drawn above the plot top (tall bars /
+  peak points) now grow the top margin when they horizontally overlap the
+  title band or a top-legend row.
+- **LIB-05 residual** — the visible title is ellipsis-truncated to
+  `width - margin.left`, so a grown left margin can no longer push it off the
+  right edge (the full title stays in `<title>`/aria); the top-legend
+  side-by-side fit check uses the truncated width.
+- **LIB-06 residual** — funnel stage labels move outside the trapezoid only
+  when the outside room fits more characters than the inside; wide top stages
+  on narrow plots now stay inside and truncate to the usable width instead of
+  collapsing to `"O…"`.
+- **LIB-07 residual** — an over-long donut center label is truncated to the
+  hole width even at the 9 px font floor (it used to cross the ring), and a
+  single top-legend item wider than the plot is truncated instead of clipping.
+- **LIB-08 residual** — the gauge bottom label baseline now clears the needle
+  hub circle (`cy + max(14, …)` instead of `cy + min(14, max(8, …))`).
+- **LIB-12 residual** — the default y tick count shrinks on very short plots
+  (< 100 px plot height) so 6–7 ticks no longer graze vertically on 130–180 px
+  banners; normal-size charts keep the 1.x default of 5, an explicit
+  `yTickCount` always wins.
+- **LIB-15 residual** — `direction: 'rtl'` now also reverses categorical
+  order on line/area/scatter/bubble (point/band x domain), histogram bins,
+  boxplot categories and candlestick categories (bar, multi-bar, waterfall,
+  combo and heatmap already did).
+- **LIB-18 residual** — `isDateLike` word positions are restricted to real
+  month names and every pattern match is additionally gated on a finite
+  `Date.parse`, so `"Cohort 2024"`, `"Wave 1 2024"`, `"Plan 2024"` and
+  `"2024-99-99"` stay categorical instead of corrupting into time axes or
+  collapsing onto a single tick.
+
 ## 2.0.1 — 2026-12-07
 
 Patch release fixing the library defects found by the 2026-12-07 stress-test &

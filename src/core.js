@@ -37,6 +37,7 @@ import {
   isCssColorString,
   mapX,
   markKeyOf,
+  pruneOverlappingDataLabels,
   renderCartesianLegend,
   renderDataTable,
   renderEmpty,
@@ -103,7 +104,7 @@ export {
   setNumberFormatter,
 } from './format.js';
 
-export const VD_CHARTS_VERSION = '2.0.1';
+export const VD_CHARTS_VERSION = '2.0.2';
 
 /** Default mark count above which `renderer: 'auto'` switches to canvas. */
 export const DEFAULT_AUTO_THRESHOLD = 2000;
@@ -468,6 +469,10 @@ function renderMultiBarChart(instance) {
       const yScale = yInfo.scale;
       const baseline = baselineFor(yInfo);
       series.rows.forEach((row) => {
+        // Null/non-finite y is a GAP, not zero: yScale(null) === yScale(0)
+        // because Number(null) is 0, so without this guard a phantom bar
+        // plunges to the zero baseline (REG-02).
+        if (!isFiniteNumber(row.y)) return;
         const groupX = xScale(String(row.x));
         const offset = innerScale(series.name);
         const y = yScale(row.y);
@@ -1181,8 +1186,11 @@ function renderDonutChart(instance) {
   const hidden = instance.hiddenSlices || (instance.hiddenSlices = new Set());
   const visibleRows = rows.filter((row) => !hidden.has(String(row.label)));
   const total = visibleRows.reduce((sum, row) => sum + row.value, 0);
+  // Hiding every slice shows the empty state in the plot, but the LEGEND must
+  // still render (built from all rows) so items can be toggled back on.
+  const hasVisible = visibleRows.length > 0 && total > 0;
 
-  if (!visibleRows.length || total <= 0) {
+  if (!rows.length) {
     renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
@@ -1203,8 +1211,11 @@ function renderDonutChart(instance) {
   const parsedRatio = rawRatio == null ? defaultRatio : Number(rawRatio);
   const ratio = Math.max(0, Math.min(0.9, Number.isNaN(parsedRatio) ? defaultRatio : parsedRatio));
   const innerRadius = outerRadius * ratio;
+  // Colors and legend items are keyed on ALL rows (not just visible ones), so
+  // toggling a slice off/on never shifts the remaining slices' colors or
+  // deletes the clicked legend item.
   const defaultColorScale = scaleOrdinal({
-    domain: visibleRows.map((row) => row.label),
+    domain: rows.map((row) => row.label),
     range: theme.colors,
   });
   const customColor = options.color ? getColorScale(rows, options.color, theme) : null;
@@ -1220,6 +1231,12 @@ function renderDonutChart(instance) {
     }),
   );
   let cursor = -Math.PI / 2;
+
+  if (!hasVisible) {
+    // All slices toggled off: empty state in the plot, legend still renders
+    // below so every item can be toggled back on.
+    renderEmpty(svg, size, theme, 'No data', instance);
+  }
 
   visibleRows.forEach((row) => {
     const angle = (row.value / total) * TAU;
@@ -1270,28 +1287,37 @@ function renderDonutChart(instance) {
   });
 
   setupKeyboardNavigation(svg, markGroup);
-  renderDataTable(instance, {
-    caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
-    headers: ['Category', 'Value', 'Percentage'],
-    rows: capTableRows(options, visibleRows).map((r) => [
-      formatCategory(r.label),
-      fmt.number(r.value),
-      total > 0 ? `${Math.round((r.value / total) * 100)}%` : '0%',
-    ]),
-  });
+  if (hasVisible) {
+    renderDataTable(instance, {
+      caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
+      headers: ['Category', 'Value', 'Percentage'],
+      rows: capTableRows(options, visibleRows).map((r) => [
+        formatCategory(r.label),
+        fmt.number(r.value),
+        total > 0 ? `${Math.round((r.value / total) * 100)}%` : '0%',
+      ]),
+    });
+  }
 
-  if (innerRadius > 16 && options.centerLabel !== false) {
+  if (hasVisible && innerRadius > 16 && options.centerLabel !== false) {
     // Scale the center labels to the donut hole so long labels can't cross
-    // the ring on narrow charts.
-    const centerText =
+    // the ring on narrow charts; if even the 9 px floor is too wide for the
+    // hole, the text is ellipsis-truncated to the width that fits.
+    const rawCenter =
       typeof options.centerLabel === 'string' && options.centerLabel
         ? options.centerLabel
         : fmt.number(total);
     const subText = options.centerSubLabel || 'total';
     const charFit = (text, base) =>
       Math.min(base, (2 * innerRadius * 0.92) / (Math.max(1, String(text).length) * 0.62));
-    const centerFs = Math.max(9, Math.min(charFit(centerText, 18), innerRadius * 0.9));
+    const centerFs = Math.max(9, Math.min(charFit(rawCenter, 18), innerRadius * 0.9));
     const subFs = Math.max(8, charFit(subText, 11));
+    const truncateTo = (text, fs) => {
+      const s = String(text);
+      const maxChars = Math.max(1, Math.floor((2 * innerRadius * 0.92) / (fs * 0.62)));
+      return s.length <= maxChars ? s : `${s.slice(0, Math.max(1, maxChars - 1))}…`;
+    };
+    const centerText = truncateTo(rawCenter, centerFs);
     append(
       svg,
       setText(
@@ -1318,12 +1344,12 @@ function renderDonutChart(instance) {
           'font-size': subFs,
           'text-anchor': 'middle',
         }),
-        subText,
+        truncateTo(subText, subFs),
       ),
     );
   }
 
-  const legendItems = visibleRows.map((row) => ({
+  const legendItems = rows.map((row) => ({
     label: row.label,
     color: resolveSliceColor(row),
     hidden: hidden.has(String(row.label)),
@@ -1593,6 +1619,13 @@ class ChartInstance {
     const focusKey = focusIndex >= 0 ? focused.getAttribute('data-vd-mark-key') : null;
     const tableHeight = dataTableContribution(this.target);
     this.emit('beforeRender');
+    // Adaptive-layout extras are recomputed from the BASE margin on every
+    // render (see createSvgShell/computeLayoutExtra): resetting here means a
+    // re-render (update/theme toggle/resize/legend click) draws once with the
+    // configured margin, measures, and grows to the SAME extras as the first
+    // render — instead of subtracting an already-grown margin and collapsing
+    // every grown side back to the base on every even re-render.
+    this.layoutExtra = null;
     const renderer = this.activeRenderer;
     // Mark emission mode: the canvas renderer collects descriptors instead of
     // creating SVG mark nodes (see appendMark).
@@ -1617,22 +1650,27 @@ class ChartInstance {
       draw();
     }
     // Adaptive chrome layout: when rendered tick/legend/title chrome overflows
-    // the configured margins, grow them once and re-draw (bounded to a single
-    // extra draw per render; tick sets depend on plot width only, which top/
-    // bottom margins don't change, so the pass converges immediately).
-    this.__layoutAdjusted = false;
-    if (!this.__layoutAdjusted) {
+    // the configured margins, grow them and re-draw. Bounded to 3 extra draws
+    // per render: extras are always computed against the base margin, and when
+    // left/right growth shrinks the plot width enough to change top-legend
+    // wrapping or X-tick rotation, the next pass picks that up and converges.
+    let layoutPasses = 0;
+    while (layoutPasses < 3) {
       const extra = computeLayoutExtra(this);
       const prev = this.layoutExtra || {};
       const changed = ['left', 'right', 'top', 'bottom'].some(
         (key) => (extra[key] || 0) !== (prev[key] || 0),
       );
-      if (changed) {
-        this.layoutExtra = extra;
-        this.__layoutAdjusted = true;
-        draw();
-      }
+      if (!changed) break;
+      this.layoutExtra = extra;
+      layoutPasses += 1;
+      draw();
     }
+    // Data-label hideOverlap: in dense layouts (extreme dashboards, cramped
+    // cards) adjacent value labels would print on top of each other — hide the
+    // ones that clash with an already-kept label. Runs after the layout passes
+    // so it sees the final geometry; svg mode only (canvas draws its own).
+    if (this.markMode !== 'canvas') pruneOverlappingDataLabels(this.target);
     this.lastMarks = Array.from(this.target.querySelectorAll('[data-vd-mark-key]'));
     if (!this.marksLayer) this.marksLayer = this.target.querySelector('g.vd-chart-marks');
     // Event delegation: one listener set on the marks group resolves marks via

@@ -16,7 +16,13 @@ import {
   unique,
 } from '../util.js';
 import { scaleBand } from '../scales.js';
-import { createSvgShell, drawAxisLine, planXTickLabels, renderEmpty } from '../chrome.js';
+import {
+  createSvgShell,
+  drawAxisLine,
+  planXTickLabels,
+  renderEmpty,
+  XTICK_ROTATE_DEG,
+} from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
 
 function mixColor(low, high, t) {
@@ -102,7 +108,7 @@ function renderHeatmap(instance) {
       'font-size': 11,
       'text-anchor': p.anchor,
     };
-    if (p.rotate) attrs.transform = `rotate(-35 ${info.x} ${plot.bottom + 20})`;
+    if (p.rotate) attrs.transform = `rotate(${XTICK_ROTATE_DEG} ${info.x} ${plot.bottom + 20})`;
     append(axisGroup, setText(svgEl('text', attrs), p.label));
   });
   ys.forEach((y) => {
