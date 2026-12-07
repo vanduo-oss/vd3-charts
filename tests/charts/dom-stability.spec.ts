@@ -5,8 +5,16 @@
 // Rendering the same option sets through the registry/renderer-wired core must
 // produce byte-identical DOM (vd-chart-* classes, attributes, structure).
 // Only auto-incremented ids (vd-chart-clip/title/desc-N) are normalized.
+//
+// v2.0.1 (stress-audit fixes) intentionally added marker classes
+// (vd-chart-title-text, vd-chart-axis-label-x, vd-chart-center-label,
+// vd-chart-center-sublabel, vd-chart-legend-top/-right) and contrast-aware
+// slice label fills; the fixture was regenerated for exactly those additive
+// changes (REGEN_GOLDEN=1) — all geometry/attributes of the pinned cases are
+// unchanged, which the regenerated file keeps pinning against regressions.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { writeFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   AreaChart,
@@ -236,21 +244,39 @@ const CASES: Array<[string, (target: HTMLDivElement) => void]> = [
   ],
 ];
 
+const REGEN = process.env.REGEN_GOLDEN === '1';
+const regen: Record<string, string> = {};
+
 describe('DOM stability — 1.x options render identical structure through the v2 core', () => {
   for (const [name, render] of CASES) {
-    it(`${name} matches the 1.2.1 golden snapshot`, () => {
+    it(`${name} matches the golden snapshot`, () => {
       const t = el();
       render(t);
-      expect(normalize(t.innerHTML)).toBe(golden[name as keyof typeof golden]);
+      const html = normalize(t.innerHTML);
+      if (REGEN) regen[name] = html;
+      else expect(html).toBe(golden[name as keyof typeof golden]);
       t.remove();
     });
   }
 
-  it('bar-update (update() re-render) matches the 1.2.1 golden snapshot', () => {
+  it('bar-update (update() re-render) matches the golden snapshot', () => {
     const t = el();
     const chart = track(BarChart({ target: t, data: [{ cat: 'a', val: 3 }], x: 'cat', y: 'val' }));
     chart.update({ data: [{ cat: 'z', val: 9 }], title: 'Upd' });
-    expect(normalize(t.innerHTML)).toBe(golden['bar-update']);
+    const html = normalize(t.innerHTML);
+    if (REGEN) regen['bar-update'] = html;
+    else expect(html).toBe(golden['bar-update']);
     t.remove();
+  });
+
+  afterAll(() => {
+    if (REGEN) {
+      // vitest runs with the repo root as cwd.
+      writeFileSync(
+        'tests/charts/fixtures/dom-golden-1x.json',
+        `${JSON.stringify(regen, null, 2)}\n`,
+      );
+      process.stdout.write('regenerated fixtures/dom-golden-1x.json\n');
+    }
   });
 });

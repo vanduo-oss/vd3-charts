@@ -1,9 +1,20 @@
 // (split from core.js — see git history for the original single-file layout)
 // Number/date formatting with `locale` + global formatter override support.
 
-export function formatNumber(value) {
+// Shared default number formatting. `|v| >= 1000` uses locale grouping; other
+// magnitudes keep the 1.x `toFixed(3)` rendering byte-identical — EXCEPT non-zero
+// values below 0.0005, which `toFixed(3)` would collapse to "0" (data loss);
+// those fall back to 3 significant digits.
+function defaultFormatNumber(value) {
   if (!Number.isFinite(value)) return '';
-  return Math.abs(value) >= 1000 ? value.toLocaleString() : String(Number(value.toFixed(3)));
+  if (Math.abs(value) >= 1000) return value.toLocaleString();
+  const fixed = Number(value.toFixed(3));
+  if (fixed !== 0 || value === 0) return String(fixed);
+  return String(Number(value.toPrecision(3)));
+}
+
+export function formatNumber(value) {
+  return defaultFormatNumber(value);
 }
 
 export function formatTick(value, formatter) {
@@ -18,11 +29,12 @@ export function formatCategory(value) {
   return value == null ? '' : String(value);
 }
 
-// Legacy 1.x number formatting — kept byte-identical when no `locale` and no
-// global formatter override is set (dom-stability goldens depend on it).
+// Legacy 1.x number formatting — kept byte-identical (for every magnitude 1.x
+// rendered non-zero) when no `locale` and no global formatter override is set
+// (dom-stability goldens depend on it). Sub-milli non-zero values use
+// toPrecision(3) so they don't collapse to "0".
 function legacyFormatNumber(value) {
-  if (!Number.isFinite(value)) return '';
-  return Math.abs(value) >= 1000 ? value.toLocaleString() : String(Number(value.toFixed(3)));
+  return defaultFormatNumber(value);
 }
 
 let globalNumberFormatter = null;

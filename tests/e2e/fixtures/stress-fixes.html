@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vd3-charts v2.0.1 stress-fix invariants</title>
+    <link rel="icon" href="data:," />
+    <!-- the package CSS is imported on purpose: :root --vd-chart-N tokens are
+         set, which is exactly the LIB-02 repro condition -->
+    <link rel="stylesheet" href="/dist/vd3-charts.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: system-ui, sans-serif;
+        background: #ffffff;
+      }
+      .chart {
+        margin-bottom: 24px;
+      }
+    </style>
+    <script type="importmap">
+      { "imports": { "vue": "/node_modules/vue/dist/vue.esm-browser.js" } }
+    </script>
+  </head>
+  <body>
+    <div id="phantom" class="chart"></div>
+    <div id="title-legend" class="chart"></div>
+    <div id="crowded" class="chart"></div>
+    <div id="billions" class="chart"></div>
+    <div id="funnel" class="chart"></div>
+    <div id="donut-narrow" class="chart"></div>
+    <div id="palette" class="chart"></div>
+    <div id="ordinal" class="chart"></div>
+    <div id="canvas-export" class="chart"></div>
+    <div id="neg-bars" class="chart"></div>
+
+    <script type="module">
+      import { createChart, BarChart, LineChart, VD_CHARTS_VERSION } from '/dist/index.js';
+
+      window.chartsVersion = VD_CHARTS_VERSION;
+      window.instances = {};
+
+      const mk = (id, type, options) => {
+        window.instances[id] = createChart(type, { target: `#${id}`, ...options });
+      };
+
+      // LIB-14: yMax 180 domain — no phantom "200" tick above the plot
+      mk('phantom', 'line', {
+        data: [
+          { x: 0, y: 10 },
+          { x: 1, y: 180 },
+        ],
+        yMax: 180,
+        width: 400,
+        height: 300,
+      });
+
+      // LIB-03: long title + wide legend in a narrow card
+      mk('title-legend', 'bar', {
+        data: [{ x: 'a', y: 1 }],
+        x: 'x',
+        y: 'y',
+        series: [
+          { name: 'Platform Engineering & Infra', data: [{ x: 'a', y: 1 }] },
+          { name: 'Data Platform Team', data: [{ x: 'a', y: 2 }] },
+          { name: 'Security & Compliance', data: [{ x: 'a', y: 3 }] },
+        ],
+        title: 'Department Budget Allocation Across Engineering',
+        width: 360,
+        height: 300,
+      });
+
+      // LIB-04: 35 categories in a 333px card
+      mk('crowded', 'bar', {
+        data: Array.from({ length: 35 }, (_, i) => ({ x: `category-${i}`, y: i })),
+        x: 'x',
+        y: 'y',
+        width: 333,
+        height: 300,
+      });
+
+      // LIB-05: billion-scale y ticks in a 375px card
+      mk('billions', 'bar', {
+        data: [
+          { x: 'a', y: 500_000_000 },
+          { x: 'b', y: 3_000_000_000 },
+        ],
+        x: 'x',
+        y: 'y',
+        yAxis: { label: 'Revenue ($)' },
+        width: 375,
+        height: 300,
+      });
+
+      // LIB-06: narrow funnel stages
+      mk('funnel', 'funnel', {
+        data: [
+          { label: 'Visited', value: 1000 },
+          { label: 'Signed up with a long stage name', value: 400 },
+          { label: 'Added to cart', value: 180 },
+          { label: 'Bought', value: 90 },
+        ],
+        width: 300,
+        height: 300,
+      });
+
+      // LIB-07: narrow donut with a top legend + title
+      mk('donut-narrow', 'donut', {
+        data: Array.from({ length: 6 }, (_, i) => ({ label: `Stage ${i + 1}`, value: 60 - i * 8 })),
+        legend: { position: 'top' },
+        title: 'Conversion Funnel',
+        width: 300,
+        height: 320,
+      });
+
+      // LIB-02: palette with the package CSS imported
+      mk('palette', 'bar', {
+        data: [
+          { x: 'a', y: 1 },
+          { x: 'b', y: 2 },
+          { x: 'c', y: 3 },
+        ],
+        x: 'x',
+        y: 'y',
+        palette: 'colorblind',
+        width: 400,
+        height: 300,
+      });
+
+      // LIB-18: ordinal labels must stay categorical
+      mk('ordinal', 'line', {
+        data: Array.from({ length: 7 }, (_, i) => ({ x: `Day ${i + 1}`, y: i + 1 })),
+        width: 640,
+        height: 300,
+      });
+
+      // LIB-17: canvas-mode export must contain the marks
+      mk('canvas-export', 'line', {
+        data: Array.from({ length: 3000 }, (_, i) => ({ x: i, y: Math.sin(i / 50) * 40 + 50 })),
+        renderer: 'auto',
+        width: 640,
+        height: 360,
+      });
+
+      // LIB-10: negative bar labels below the bars
+      mk('neg-bars', 'bar', {
+        data: [
+          { x: 'a', y: 42 },
+          { x: 'b', y: -18 },
+        ],
+        x: 'x',
+        y: 'y',
+        dataLabels: true,
+        width: 400,
+        height: 300,
+      });
+
+      window.pngNonBackground = async (dataUrl, background = '#ffffff') => {
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = dataUrl;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let count = 0;
+        const bg = [255, 255, 255];
+        for (let i = 0; i < px.length; i += 4) {
+          if (
+            Math.abs(px[i] - bg[0]) > 8 ||
+            Math.abs(px[i + 1] - bg[1]) > 8 ||
+            Math.abs(px[i + 2] - bg[2]) > 8
+          ) {
+            count += 1;
+          }
+        }
+        return { count, w: canvas.width, h: canvas.height };
+      };
+
+      window.__ready = true;
+    </script>
+  </body>
+</html>

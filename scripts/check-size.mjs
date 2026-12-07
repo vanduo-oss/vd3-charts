@@ -6,6 +6,11 @@
 // streaming). The aspirational 2.0.0 targets from the design (index ≤ 30 KB,
 // core ≤ 26 KB gzip) are noted per entry; bump budgets deliberately per
 // release — CI fails on any regression beyond the budget.
+//
+// 2.0.1 bump (deliberate): the stress-audit fixes (adaptive chrome layout,
+// palette precedence, strict date detection, plugin prop parity, canvas
+// export/clip) added ~0.6–1.2 KB gzip per entry — index/vue 52→54 KB,
+// core 45→47 KB.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -17,14 +22,14 @@ const root = process.cwd();
 // file -> { budgetBytes, note }
 const KB = 1024;
 const BUDGETS = [
-  // design 2.0.0 target: 30 KB gzip; current 1.2.1+v2-perf ≈ 48 KB
-  { file: 'dist/index.js', budget: 52 * KB },
-  { file: 'dist/index.cjs', budget: 52 * KB },
-  // design 2.0.0 target: 26 KB gzip; current 1.2.1+v2-perf ≈ 41.5 KB
-  { file: 'dist/core.js', budget: 45 * KB },
-  { file: 'dist/core.cjs', budget: 45 * KB },
-  { file: 'dist/vue.js', budget: 52 * KB },
-  { file: 'dist/vue.cjs', budget: 52 * KB },
+  // design 2.0.0 target: 30 KB gzip; 1.2.1+v2-perf ≈ 48 KB, v2.0.1 ≈ 52.2 KB
+  { file: 'dist/index.js', budget: 54 * KB },
+  { file: 'dist/index.cjs', budget: 54 * KB },
+  // design 2.0.0 target: 26 KB gzip; 1.2.1+v2-perf ≈ 41.5 KB, v2.0.1 ≈ 45.7 KB
+  { file: 'dist/core.js', budget: 47 * KB },
+  { file: 'dist/core.cjs', budget: 47 * KB },
+  { file: 'dist/vue.js', budget: 54 * KB },
+  { file: 'dist/vue.cjs', budget: 54 * KB },
   // design target: 6 KB gzip; current ≈ 2 KB
   { file: 'dist/vd3-charts.css', budget: 6 * KB },
 ];

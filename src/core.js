@@ -17,7 +17,7 @@ import { resolveTheme } from './theme.js';
 import { niceDomain, scaleBand, scaleOrdinal } from './scales.js';
 import { TAU, arcPath, areaPath, linePath, polarPoint, stackedAreaPath } from './curves.js';
 import { createFormatter, formatCategory } from './format.js';
-import { computeStack, stackKeyOf } from './stacking.js';
+import { computeStack, isPercentStack, stackKeyOf } from './stacking.js';
 import {
   appendMark,
   attachDelegatedMarkEvents,
@@ -25,6 +25,7 @@ import {
   buildYScales,
   capTableRows,
   colorForRow,
+  computeLayoutExtra,
   createSvgShell,
   dataLabelConfig,
   drawAnnotations,
@@ -102,7 +103,7 @@ export {
   setNumberFormatter,
 } from './format.js';
 
-export const VD_CHARTS_VERSION = '2.0.0';
+export const VD_CHARTS_VERSION = '2.0.1';
 
 /** Default mark count above which `renderer: 'auto'` switches to canvas. */
 export const DEFAULT_AUTO_THRESHOLD = 2000;
@@ -137,6 +138,20 @@ function rightAxisConfig(yScales) {
   return yScales.right ? { scale: yScales.right.scale, ticks: yScales.right.ticks } : null;
 }
 
+/** Under `direction: 'rtl'` categorical bands run right-to-left. */
+function orderCategories(categories, rtl) {
+  return rtl ? categories.slice().reverse() : categories;
+}
+
+/**
+ * Percent stacks normalize the y domain to [0, 1]; without a `yFormat` the
+ * ticks SHALL read as percentages (`0%..100%`).
+ */
+function percentYTickFormat(options, stack) {
+  if (!isPercentStack(stack) || typeof options.yFormat === 'function') return undefined;
+  return (value) => `${Math.round(Number(value) * 100)}%`;
+}
+
 function renderBarChart(instance) {
   if (instance.options.series?.length) return renderMultiBarChart(instance);
 
@@ -161,7 +176,7 @@ function renderBarChart(instance) {
     return;
   }
 
-  const categories = unique(rows.map((row) => row.x)).map(String);
+  const categories = orderCategories(unique(rows.map((row) => row.x)).map(String), shell.rtl);
   const xScale = scaleBand({
     domain: categories,
     range: [plot.left, plot.right],
@@ -244,7 +259,9 @@ function renderBarChart(instance) {
       drawDataLabel(
         svg,
         x + xScale.bandwidth() / 2,
-        rectY - 4,
+        // Negative bars grow downward from the zero baseline: their label
+        // belongs below the bar, not above the baseline.
+        row.y < 0 ? rectY + rectHeight + 12 : rectY - 4,
         row.y,
         labels,
         theme,
@@ -285,7 +302,7 @@ function renderMultiBarChart(instance) {
     return;
   }
 
-  const categories = unique(allRows.map((row) => String(row.x)));
+  const categories = orderCategories(unique(allRows.map((row) => String(row.x))), shell.rtl);
   const xScale = scaleBand({
     domain: categories,
     range: [plot.left, plot.right],
@@ -347,6 +364,7 @@ function renderMultiBarChart(instance) {
     yScale: yScales.left.scale,
     xTicks: categories,
     yTicks: yScales.left.ticks,
+    yTickFormat: percentYTickFormat(options, stack),
     theme,
     options,
     categoricalX: true,
@@ -431,7 +449,16 @@ function renderMultiBarChart(instance) {
           { handler: options.onBarClick, datum: matchRow?.raw, index: matchRow?.index },
         );
         if (labels)
-          drawDataLabel(svg, groupX + bw / 2, rectY - 4, seg.value, labels, theme, 'middle', fmt);
+          drawDataLabel(
+            svg,
+            groupX + bw / 2,
+            seg.value < 0 ? rectY + rectHeight + 12 : rectY - 4,
+            seg.value,
+            labels,
+            theme,
+            'middle',
+            fmt,
+          );
       });
     });
   } else {
@@ -480,7 +507,7 @@ function renderMultiBarChart(instance) {
           drawDataLabel(
             svg,
             groupX + offset + innerScale.bandwidth() / 2,
-            rectY - 4,
+            row.y < 0 ? rectY + rectHeight + 12 : rectY - 4,
             row.y,
             labels,
             theme,
@@ -774,6 +801,7 @@ function renderMultiLineChart(instance, mode) {
     yScale: yScales.left.scale,
     xTicks: xInfo.ticks,
     yTicks: yScales.left.ticks,
+    yTickFormat: percentYTickFormat(options, stack),
     theme,
     options,
     categoricalX: xInfo.type === 'point' || xInfo.type === 'band',
@@ -1149,9 +1177,12 @@ function renderDonutChart(instance) {
       value: toNumber(valueAccessor(datum)),
     }))
     .filter((row) => row.label != null && isFiniteNumber(row.value) && row.value > 0);
-  const total = rows.reduce((sum, row) => sum + row.value, 0);
+  // Legend toggle state: labels hidden via `legend: { toggle: true }` clicks.
+  const hidden = instance.hiddenSlices || (instance.hiddenSlices = new Set());
+  const visibleRows = rows.filter((row) => !hidden.has(String(row.label)));
+  const total = visibleRows.reduce((sum, row) => sum + row.value, 0);
 
-  if (!rows.length || total <= 0) {
+  if (!visibleRows.length || total <= 0) {
     renderEmpty(svg, size, theme, 'No data', instance);
     return;
   }
@@ -1173,7 +1204,7 @@ function renderDonutChart(instance) {
   const ratio = Math.max(0, Math.min(0.9, Number.isNaN(parsedRatio) ? defaultRatio : parsedRatio));
   const innerRadius = outerRadius * ratio;
   const defaultColorScale = scaleOrdinal({
-    domain: rows.map((row) => row.label),
+    domain: visibleRows.map((row) => row.label),
     range: theme.colors,
   });
   const customColor = options.color ? getColorScale(rows, options.color, theme) : null;
@@ -1190,7 +1221,7 @@ function renderDonutChart(instance) {
   );
   let cursor = -Math.PI / 2;
 
-  rows.forEach((row) => {
+  visibleRows.forEach((row) => {
     const angle = (row.value / total) * TAU;
     const start = cursor;
     const end = cursor + angle;
@@ -1223,7 +1254,18 @@ function renderDonutChart(instance) {
       { x: hitPoint.x, y: hitPoint.y, r: Math.max(6, (outerRadius - innerRadius) / 2) },
     );
     if (labels) {
-      drawDataLabel(svg, hitPoint.x, hitPoint.y, row.value, labels, theme);
+      // Label sits on the slice: pick the contrasting foreground for the fill.
+      drawDataLabel(
+        svg,
+        hitPoint.x,
+        hitPoint.y,
+        row.value,
+        labels,
+        theme,
+        'middle',
+        fmt,
+        resolveSliceColor(row),
+      );
     }
   });
 
@@ -1231,7 +1273,7 @@ function renderDonutChart(instance) {
   renderDataTable(instance, {
     caption: options.title || options.ariaLabel || `${instance.kind} chart data`,
     headers: ['Category', 'Value', 'Percentage'],
-    rows: capTableRows(options, rows).map((r) => [
+    rows: capTableRows(options, visibleRows).map((r) => [
       formatCategory(r.label),
       fmt.number(r.value),
       total > 0 ? `${Math.round((r.value / total) * 100)}%` : '0%',
@@ -1239,55 +1281,70 @@ function renderDonutChart(instance) {
   });
 
   if (innerRadius > 16 && options.centerLabel !== false) {
+    // Scale the center labels to the donut hole so long labels can't cross
+    // the ring on narrow charts.
+    const centerText =
+      typeof options.centerLabel === 'string' && options.centerLabel
+        ? options.centerLabel
+        : fmt.number(total);
+    const subText = options.centerSubLabel || 'total';
+    const charFit = (text, base) =>
+      Math.min(base, (2 * innerRadius * 0.92) / (Math.max(1, String(text).length) * 0.62));
+    const centerFs = Math.max(9, Math.min(charFit(centerText, 18), innerRadius * 0.9));
+    const subFs = Math.max(8, charFit(subText, 11));
     append(
       svg,
       setText(
         svgEl('text', {
+          class: 'vd-chart-center-label',
           x: cx,
           y: cy - 2,
           fill: theme.textColor,
-          'font-size': 18,
+          'font-size': centerFs,
           'font-weight': 700,
           'text-anchor': 'middle',
         }),
-        typeof options.centerLabel === 'string' && options.centerLabel
-          ? options.centerLabel
-          : fmt.number(total),
+        centerText,
       ),
     );
     append(
       svg,
       setText(
         svgEl('text', {
+          class: 'vd-chart-center-sublabel',
           x: cx,
           y: cy + 16,
           fill: theme.mutedTextColor,
-          'font-size': 11,
+          'font-size': subFs,
           'text-anchor': 'middle',
         }),
-        options.centerSubLabel || 'total',
+        subText,
       ),
     );
   }
 
+  const legendItems = visibleRows.map((row) => ({
+    label: row.label,
+    color: resolveSliceColor(row),
+    hidden: hidden.has(String(row.label)),
+    onToggle: () => {
+      const key = String(row.label);
+      if (hidden.has(key)) hidden.delete(key);
+      else hidden.add(key);
+    },
+  }));
+
   if (useTopLegend) {
-    renderTopLegend(
-      svg,
-      rows.map((row) => ({ label: row.label, color: resolveSliceColor(row) })),
-      theme,
-      plot,
-      options,
-      instance,
-    );
+    renderTopLegend(svg, legendItems, theme, plot, options, instance);
   } else if (legendSpace) {
     renderLegend(
       svg,
-      rows,
-      (_label, row) => resolveSliceColor(row),
+      legendItems,
+      (_label, item) => item.color,
       theme,
       plot.right - legendSpace + 8,
       plot.top + 28,
-      { options, instance },
+      { options, instance, position: 'right' },
     );
   }
 }
@@ -1323,6 +1380,7 @@ class ChartInstance {
     this.plot = null;
     this.clipId = null;
     this.addedRelativePosition = false;
+    this.addedMinHeight = false;
     this.touchTooltipMark = null;
     this.onOutsidePointerDown = null;
     this.tooltipEl = null;
@@ -1334,6 +1392,7 @@ class ChartInstance {
     this.interactionScales = null; // { xInfo, yScales, plot } for zoom/crosshair
     this.crosshairData = null; // { plot, xInfo, series: [{ name, color, points }] }
     this.fullDomain = null; // unzoomed domain captured while view == null
+    this.layoutExtra = null; // margin deltas grown by the post-draw layout pass
     this.render();
     this.setupResizeObserver();
     this.setupThemeObserver();
@@ -1557,6 +1616,23 @@ class ChartInstance {
     if (!Number(this.options.height) && dataTableContribution(this.target) !== tableHeight) {
       draw();
     }
+    // Adaptive chrome layout: when rendered tick/legend/title chrome overflows
+    // the configured margins, grow them once and re-draw (bounded to a single
+    // extra draw per render; tick sets depend on plot width only, which top/
+    // bottom margins don't change, so the pass converges immediately).
+    this.__layoutAdjusted = false;
+    if (!this.__layoutAdjusted) {
+      const extra = computeLayoutExtra(this);
+      const prev = this.layoutExtra || {};
+      const changed = ['left', 'right', 'top', 'bottom'].some(
+        (key) => (extra[key] || 0) !== (prev[key] || 0),
+      );
+      if (changed) {
+        this.layoutExtra = extra;
+        this.__layoutAdjusted = true;
+        draw();
+      }
+    }
     this.lastMarks = Array.from(this.target.querySelectorAll('[data-vd-mark-key]'));
     if (!this.marksLayer) this.marksLayer = this.target.querySelector('g.vd-chart-marks');
     // Event delegation: one listener set on the marks group resolves marks via
@@ -1679,15 +1755,19 @@ class ChartInstance {
       this.themeFrame = schedule(() => {
         this.themeFrame = null;
         if (this.destroyed || !this.target.isConnected) return;
-        const nextTheme = resolveTheme(this.target, this.options.theme);
+        const nextTheme = resolveTheme(this.target, this.options.theme, this.options.palette);
         if (JSON.stringify(nextTheme) === JSON.stringify(this.theme)) return;
         this.render();
       });
     });
     if (document.documentElement) {
+      // subtree: true so toggling data-theme (or the other theme attributes)
+      // on an ANCESTOR wrapper — not just the root or the target — re-renders.
+      // The rAF-coalesced JSON theme compare below dedupes the extra callbacks.
       this.themeObserver.observe(document.documentElement, {
         attributes: true,
         attributeFilter,
+        subtree: true,
       });
     }
     this.themeObserver.observe(this.target, {
@@ -1801,6 +1881,10 @@ class ChartInstance {
     if (this.addedRelativePosition) {
       this.target.style.position = '';
       this.addedRelativePosition = false;
+    }
+    if (this.addedMinHeight) {
+      this.target.style.minHeight = '';
+      this.addedMinHeight = false;
     }
     this.destroyed = true;
   }

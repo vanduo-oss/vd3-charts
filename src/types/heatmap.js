@@ -5,25 +5,25 @@
 // options: colorScale: [lowColor, highColor] (defaults to grid color → first
 // palette color), colorBy accessor override (`value` default).
 
-import { append, isFiniteNumber, setText, svgEl, toArray, toNumber, unique } from '../util.js';
+import {
+  append,
+  isFiniteNumber,
+  parseColor,
+  setText,
+  svgEl,
+  toArray,
+  toNumber,
+  unique,
+} from '../util.js';
 import { scaleBand } from '../scales.js';
-import { createSvgShell, drawAxisLine, renderEmpty } from '../chrome.js';
+import { createSvgShell, drawAxisLine, planXTickLabels, renderEmpty } from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
 
-function hexToRgb(color) {
-  if (typeof color !== 'string') return null;
-  const hex = color.trim().replace('#', '');
-  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return null;
-  return {
-    r: parseInt(hex.slice(0, 2), 16),
-    g: parseInt(hex.slice(2, 4), 16),
-    b: parseInt(hex.slice(4, 6), 16),
-  };
-}
-
 function mixColor(low, high, t) {
-  const a = hexToRgb(low);
-  const b = hexToRgb(high);
+  // parseColor handles #rgb, #rrggbb, rgb()/rgba() — non-hex inputs used to
+  // collapse every cell to the solid `high` color.
+  const a = parseColor(low);
+  const b = parseColor(high);
   if (!a || !b) return high;
   const c = {
     r: Math.round(a.r + (b.r - a.r) * t),
@@ -54,7 +54,9 @@ function renderHeatmap(instance) {
     return;
   }
 
+  // RTL mirrors the horizontal axis: categories run right-to-left.
   const xs = unique(rows.map((r) => String(r.x)));
+  if (shell.rtl) xs.reverse();
   const ys = unique(rows.map((r) => String(r.y)));
   const values = rows.map((r) => r.value);
   const min = Math.min(...values);
@@ -69,35 +71,39 @@ function renderHeatmap(instance) {
   const cellW = xScale.bandwidth();
   const cellH = yScale.bandwidth();
 
-  // Axes (band on both sides).
+  // Axes (band on both sides). X labels go through the shared collision
+  // planner (thinning / truncation / rotation) like cartesian charts.
   const axisGroup = append(svg, svgEl('g', { class: 'vd-chart-axes', 'aria-hidden': 'true' }));
-  xs.forEach((x) => {
-    const cx = xScale(x) + cellW / 2;
+  const xTickInfos = xs.map((x) => ({ x: xScale(x) + cellW / 2, label: String(x) }));
+  const plannedX = planXTickLabels(
+    xTickInfos.map((t) => t.label),
+    xTickInfos.map((t) => t.x),
+    plot,
+    size,
+  );
+  plannedX.forEach((p) => {
+    const info = xTickInfos[p.index];
     append(
       axisGroup,
       svgEl('line', {
-        x1: cx,
+        x1: info.x,
         y1: plot.bottom,
-        x2: cx,
+        x2: info.x,
         y2: plot.bottom + 5,
         stroke: theme.axisColor,
         'stroke-width': 1,
       }),
     );
-    append(
-      axisGroup,
-      setText(
-        svgEl('text', {
-          class: 'vd-chart-tick-x',
-          x: cx,
-          y: plot.bottom + 20,
-          fill: theme.mutedTextColor,
-          'font-size': 11,
-          'text-anchor': 'middle',
-        }),
-        String(x),
-      ),
-    );
+    const attrs = {
+      class: 'vd-chart-tick-x',
+      x: info.x,
+      y: plot.bottom + 20,
+      fill: theme.mutedTextColor,
+      'font-size': 11,
+      'text-anchor': p.anchor,
+    };
+    if (p.rotate) attrs.transform = `rotate(-35 ${info.x} ${plot.bottom + 20})`;
+    append(axisGroup, setText(svgEl('text', attrs), p.label));
   });
   ys.forEach((y) => {
     const cy = yScale(y) + cellH / 2;

@@ -64,6 +64,49 @@ skipped under reduced motion), `locale`, `direction: 'rtl'`, `palette`
 (`r`, `bins`, `thresholds`, `open`/`high`/`low`/`close`, `values`,
 `colorScale`, `min`/`max`).
 
+### Palette precedence (2.0.1)
+
+An explicit `palette` prop (`'colorblind'` or a custom array, any length) wins
+over the CSS `--vd-chart-N` slots — including the `:root` defaults the package
+stylesheet defines — so `palette="colorblind"` works with
+`@vanduo-oss/vd3-charts/css` imported. Without a `palette` prop, the `--vd-*`
+token cascade themes charts exactly as before; `theme: { colors: [...] }`
+still wins over everything.
+
+### Layout behavior (2.0.1)
+
+Axes and chrome adapt to the container instead of clipping/overlapping:
+`ticks()` never renders outside the axis domain; crowded X labels are thinned,
+truncated with `…`, or rotated `-35°` (bottom margin grows to fit); the
+left/right margins grow to fit wide Y tick labels and the rotated axis label;
+`title` and a top legend share a row only when both fit (otherwise the legend
+starts below the title and the top margin grows to fit its rows); funnel stage
+labels keep a contrasting fill inside the trapezoid or move outside on narrow
+stages; donut/pie center labels scale to the hole and `legend: { toggle: true }`
+hides slices (also radar series); explicit `width`/`height` are honored
+without the 160/140 px floors. Charts that already fit render byte-identical
+to 2.0.0.
+
+### Plugin prop support (2.0.1)
+
+All plugin types accept the common surface (`data`, `x`/`y`/`label`/`value`
+accessors, `title`, `legend`, `tooltip`, `annotations`, `margin`, `theme`,
+`palette`, `locale`, `direction`, `dataTable`, `width`/`height`, events).
+Beyond that:
+
+| Type | Extra props |
+| --- | --- |
+| `gauge` | `value`, `min`, `max`, `thresholds`, `label` |
+| `heatmap` | `colorScale: [low, high]` (hex/rgb), `colorBy` |
+| `boxplot` | `values` (per-group arrays) |
+| `candlestick` | `open`/`high`/`low`/`close` |
+| `histogram` | `bins` (count or thresholds), `dataLabels` |
+| `waterfall` | `total` per row, `upColor`/`downColor`/`totalColor`, `dataLabels` |
+| `funnel` | `label`/`value` |
+| `radar` | `axis`, `series` (fields), legend toggle |
+| `bubble` | `r`, `minRadius`, `maxRadius`, `series`, `color`, `legend`, `dataLabels` |
+| `combo` | `series` with `type: 'bar' \| 'line'`, `axis: 'right'`, `yAxisRight`, `dataLabels` |
+
 Verify keyboard arrows, Enter/Space events, a data update while focused, resize,
 and touch details. Describe the chart's takeaway in prose; value labels and a
 data table alone do not establish page accessibility.

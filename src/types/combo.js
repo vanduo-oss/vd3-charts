@@ -18,8 +18,10 @@ import {
   buildSeriesList,
   buildYScales,
   createSvgShell,
+  dataLabelConfig,
   drawAnnotations,
   drawCartesianAxes,
+  drawDataLabel,
   renderCartesianLegend,
   renderEmpty,
   seriesColor,
@@ -47,7 +49,9 @@ function renderCombo(instance) {
     s.kind = s.type === 'line' ? 'line' : 'bar';
   });
 
-  const categories = unique(allRows.map((r) => String(r.x)));
+  const categories = shell.rtl
+    ? unique(allRows.map((r) => String(r.x))).reverse()
+    : unique(allRows.map((r) => String(r.x)));
   const xScale = scaleBand({ domain: categories, range: [plot.left, plot.right], padding: 0.25 });
 
   const byAxis = { left: [], right: [] };
@@ -95,6 +99,7 @@ function renderCombo(instance) {
           padding: 0.1,
         })
       : null;
+  const dataLabels = dataLabelConfig(options);
   barSeries.forEach((series) => {
     const yInfo = yInfoForSeries(yScales, series.axis);
     const yScale = yInfo.scale;
@@ -135,6 +140,20 @@ function renderCombo(instance) {
         `${series.name} — ${String(row.x)}: ${fmt.number(row.y)}`,
         typeof options.onBarClick === 'function' ? options.onBarClick : null,
       );
+      if (dataLabels) {
+        const rectTop = Math.min(y, baseline);
+        const rectH = Math.max(1, Math.abs(baseline - y));
+        drawDataLabel(
+          svg,
+          x + width / 2,
+          row.y < 0 ? rectTop + rectH + 12 : rectTop - 4,
+          row.y,
+          dataLabels,
+          theme,
+          'middle',
+          fmt,
+        );
+      }
     });
   });
 
@@ -196,6 +215,18 @@ function renderCombo(instance) {
         `${series.name} — ${String(point.xValue)}: ${fmt.number(point.yValue)}`,
         typeof options.onPointClick === 'function' ? options.onPointClick : null,
       );
+      if (dataLabels) {
+        drawDataLabel(
+          svg,
+          point.x,
+          point.y - (options.pointRadius || 3.5) - 4,
+          point.yValue,
+          dataLabels,
+          theme,
+          'middle',
+          fmt,
+        );
+      }
     });
   });
 

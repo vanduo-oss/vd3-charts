@@ -21,10 +21,16 @@ export function ticks(min, max, count = 5) {
   const start = reverse ? max : min;
   const stop = reverse ? min : max;
   const step = tickStep(start, stop, count);
-  const first = Math.ceil(start / step) * step;
+  // Epsilon (not step/2) on both ends: a tick equal to `stop` stays, but a
+  // phantom tick strictly beyond the domain (possible when the domain was
+  // nice-rounded with a different step than the one recomputed here) is
+  // dropped — it would otherwise render outside the plot and clip the SVG.
+  const eps = step * 1e-9;
+  const first = Math.ceil((start - eps) / step) * step;
   const values = [];
-  for (let value = first; value <= stop + step / 2; value += step) {
-    values.push(Number(value.toFixed(12)));
+  for (let value = first; value <= stop + eps; value += step) {
+    const rounded = Number(value.toFixed(12));
+    if (rounded >= start - eps && rounded <= stop + eps) values.push(rounded);
   }
   return reverse ? values.reverse() : values;
 }

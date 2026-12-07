@@ -11,8 +11,10 @@ import { scaleBand } from '../scales.js';
 import {
   buildYScales,
   createSvgShell,
+  dataLabelConfig,
   drawAnnotations,
   drawCartesianAxes,
+  drawDataLabel,
   renderEmpty,
 } from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
@@ -101,6 +103,7 @@ function renderHistogram(instance) {
 
   const group = marksGroup(svg, 'vd-chart-histogram', 'histogram bins');
   const baseline = yScale(Math.min(Math.max(0, yScales.left.domain[0]), yScales.left.domain[1]));
+  const dataLabels = dataLabelConfig(options);
   bins.forEach((bin, index) => {
     const x = xScale(labels[index]);
     const y = yScale(bin.count);
@@ -131,6 +134,18 @@ function renderHistogram(instance) {
       `${labels[index]}: ${fmt.number(bin.count)}`,
       typeof options.onBarClick === 'function' ? options.onBarClick : null,
     );
+    if (dataLabels) {
+      drawDataLabel(
+        svg,
+        x + xScale.bandwidth() / 2,
+        rectY - 4,
+        bin.count,
+        dataLabels,
+        theme,
+        'middle',
+        fmt,
+      );
+    }
   });
 
   finishChart(instance, svg, group, {

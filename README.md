@@ -45,6 +45,8 @@ All 2.0 additions are opt-in; omitting them preserves 1.x defaults and unknown `
 - **Extension points**: `registerChartType` / `createChart`, `registerRenderer` / `setRenderer`, lifecycle hooks (`beforeRender`, `afterRender`, `beforeUpdate`, `destroy`), and `useChart(options)`.
 - **Scales, layout & interaction**: `linear` / `log` / `sqrt` / `symlog` scales, calendar-aware time ticks, secondary right y-axis, `step` / `monotone` curves, `stack` (`true | 'percent' | groupKey`), brush/wheel/keyboard `zoom` + `resetZoom()`, `crosshair`, legend toggle & `+N more` paging, WAAPI `animation` (respects `prefers-reduced-motion`), `locale` / `direction: 'rtl'` / `palette`, and `toSVG()` / `toCSV()` / `toPNG()` export.
 
+An explicit `palette` prop (`'colorblind'` or a custom array of any length) takes precedence over the `--vd-chart-N` CSS slots; without it, `--vd-*` tokens theme charts as usual.
+
 Option schemas, props, and runnable examples live in [SKILL.md](./SKILL.md) and [recipes/](./recipes/).
 
 ## Performance

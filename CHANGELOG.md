@@ -2,6 +2,71 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
+## 2.0.1 — 2026-12-07
+
+Patch release fixing the library defects found by the 2026-12-07 stress-test &
+visual audit (8-page, 115-mount workbench; findings triple-checked against
+`src/`). No API changes; rendering is unchanged for inputs that did not exhibit
+a defect. Full change record: `openspec/changes/2026-12-07-stress-audit-fixes-v201/`.
+
+### Fixed
+
+- **Data correctness** — multi-series null gaps no longer corrupt the
+  categorical X order or draw backwards-looping lines, and `connectNulls:
+  false` now splits multi-series paths at gaps (LIB-01); ordinal labels like
+  `"Day 1"` / `"Sprint 3"` are no longer auto-detected as year-2001 dates —
+  `isDateLike` accepts only strict date formats (LIB-18); the default number
+  formatter no longer rounds non-zero sub-milli values to `"0"` (LIB-09).
+- **Scales & axes** — `ticks()` no longer emits phantom ticks beyond the
+  domain (they rendered above the plot and clipped the SVG top, LIB-14);
+  X-tick labels auto-fit via thinning, ellipsis truncation, or `-35°`
+  rotation with a grown bottom margin, and edge labels switch anchors instead
+  of clipping (LIB-04, heatmap included); the left/right margins grow to fit
+  wide Y tick labels and the rotated axis label (LIB-05); a right legend no
+  longer collides with the right y axis (LIB-15); `stack: 'percent'` formats
+  y ticks as `0%..100%` unless `yFormat` is set (LIB-15); RTL mirrors
+  categorical order right-to-left (LIB-15).
+- **Palette** — an explicit `palette` (`'colorblind'` or a custom array) now
+  wins over CSS `--vd-chart-N` tokens even when the package stylesheet is
+  imported, custom arrays keep their full length (> 8 no longer truncates),
+  and theme-change re-renders keep the palette (LIB-02). Without a `palette`
+  option the CSS token cascade is unchanged.
+- **Chrome layout** — chart `title` and top legend no longer overlap: the
+  legend shares the title row only when both fit, otherwise starts below it,
+  and wrapped rows grow the top margin instead of bleeding into the plot
+  (LIB-03; also keeps narrow donut/pie top legends off the slices, LIB-07).
+- **Marks** — negative bar labels render below negative bars in all three bar
+  paths (LIB-10); funnel labels use a contrasting fill inside the stage or
+  move outside with truncation on narrow stages — never invisible 1:1 text
+  (LIB-06); pie/donut slice labels adapt to slice luminance (LIB-13); donut
+  `centerLabel`/`centerSubLabel` scale to the hole (LIB-07); `legend.toggle`
+  now hides donut/pie slices and radar series (LIB-07/LIB-11); gauge arcs are
+  filled ring sectors (no more double-stroke) with radius-scaled value text
+  (LIB-08); radar uses symmetric polar margins, angle-aware label anchors and
+  truncation (LIB-11).
+- **Plugin parity** — `bubble` supports `series` / `color` / `legend` and keeps
+  categorical x labels in tooltips/aria (LIB-16); `histogram`, `waterfall` and
+  `combo` honor `dataLabels` (LIB-16); heatmap `colorScale` accepts
+  `rgb()/rgba()` and 3-digit hex (LIB-15).
+- **Canvas & export** — canvas marks are clipped to the plot (zoom-safe) and
+  hit-testing respects both plot axes; `toSVG()` / `toPNG()` embed the canvas
+  layer as an image and strip the focus ring, so canvas-mode exports contain
+  the marks (LIB-17).
+- **Sizing & theming** — explicit `width` / `height` are used as-is (the
+  160/140 px floors apply only to measured sizes) and an explicit height sets
+  the container `min-height` so the CSS `220px` floor can't inflate short
+  banners (LIB-12); the theme observer now also reacts to `data-theme` toggles
+  on ancestor elements (LIB-15).
+
+### Changed
+
+- `tests/charts/fixtures/dom-golden-1x.json` regenerated for the additive
+  marker classes only (`vd-chart-title-text`, `vd-chart-axis-label-x`,
+  `vd-chart-center-label`, `vd-chart-center-sublabel`,
+  `vd-chart-legend-top/-right`); all geometry of the pinned 1.x cases is
+  unchanged. Regenerate with `REGEN_GOLDEN=1 pnpm exec vitest run
+  tests/charts/dom-stability.spec.ts`.
+
 ## 2.0.0 — 2026-12-06
 
 Purely additive major release, aligned with the `@vanduo-oss/vd3` 2.0.0 wave:

@@ -90,10 +90,11 @@ export function resolveTheme(target, overrides = {}, palette) {
   });
   let colors = colorEntries.map((entry) => entry.value);
   if (palette != null && palette !== 'default') {
-    const base = resolvePalette(palette);
-    colors = colorEntries.map((entry, index) =>
-      entry.fromCss ? entry.value : base[index % base.length],
-    );
+    // An explicit `palette` option wins over CSS-derived slot values (the
+    // package stylesheet always defines :root --vd-chart-N, which previously
+    // made every palette prop a silent no-op), and custom arrays keep their
+    // full length instead of being truncated at DEFAULT_COLORS' 8 slots.
+    colors = resolvePalette(palette);
   }
 
   return {
@@ -113,10 +114,10 @@ export function resolveTheme(target, overrides = {}, palette) {
 }
 
 /**
- * Resolve theme tokens, then apply a `palette` option. Palette entries only
- * replace colors whose slot had NO CSS var override (`--vd-chart-N` and
- * friends still win when set); an explicit `theme.colors` override wins over
- * everything.
+ * Resolve theme tokens, then apply a `palette` option. An explicit `palette`
+ * (`'colorblind'` or an array, full length preserved) wins over CSS-derived
+ * `--vd-chart-N` slot values; with no `palette` option the token cascade is
+ * used as-is. An explicit `theme.colors` override wins over everything.
  */
 export function resolveThemeWithPalette(target, overrides = {}, palette) {
   return resolveTheme(target, overrides, palette);
