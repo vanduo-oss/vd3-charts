@@ -76,9 +76,10 @@ nice-rounded by `niceDomain`.
 
 Categorical, band, linear, and time X-axis labels SHALL be laid out so that
 adjacent labels do not overlap: labels SHALL be thinned (every k-th tick), or
-truncated with an ellipsis, or rotated `-35°` (with the bottom margin grown to
-fit), and edge labels SHALL be anchored to stay inside the SVG. The same rules
-SHALL apply to heatmap axes.
+truncated with an ellipsis, or rotated `-90°` vertically (`text-anchor="end"` on
+a `>= 22 px` grid with bottom and left margins grown to fit), and edge labels
+SHALL be anchored to stay inside the SVG. The same rules SHALL apply to heatmap
+axes.
 
 #### Scenario: 35-category candlestick in a 333 px card
 
@@ -104,8 +105,10 @@ title.
 ### Requirement: ordinal-like labels are not auto-detected as dates
 
 `isDateLike()` SHALL accept only strict date/timestamp formats (ISO 8601,
-`YYYY/MM/DD`, RFC 2822, month-name + day/year forms); strings such as
-`"Day 1"`, `"Step 1"`, `"Phase 2"`, `"Sprint 3"` SHALL remain categorical.
+`YYYY/MM/DD`, RFC 2822, real month-name + day/year forms) gated on a finite
+`Date.parse`; strings such as `"Day 1"`, `"Cohort 2024"`, `"Wave 1 2024"`,
+`"Plan 2024"`, `"Step 1"`, `"Phase 2"`, `"Sprint 3"`, and `"2024-99-99"` SHALL
+remain categorical.
 
 #### Scenario: "Day 1".."Day 7" categories without xScale
 

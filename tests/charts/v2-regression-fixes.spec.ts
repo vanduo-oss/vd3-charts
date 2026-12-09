@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
-// v2.0.2 regression coverage for the four REGRESSIONS (REG-01..REG-04) and the
-// residual LIB-* items found by the independent 2026-12-07 stress audit of
-// 2d9eca7 (v2.0.1). DOM assertions only (jsdom); pixel-level invariants are
-// covered by the stresstesting-charts Playwright harness.
+// v2.0.1 regression coverage for adaptive margin stability, null-y guards,
+// vertical -90° rotated ticks, two-way donut/pie legend toggle, and residual
+// stress-audit fixes. DOM assertions only (jsdom); pixel-level invariants are
+// covered by the Playwright stress-audit QA gates.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BarChart, DonutChart, LineChart, PieChart, createChart } from '../../src/core.js';
@@ -641,5 +643,29 @@ describe('residual fixes', () => {
     expect(fs).toBeGreaterThanOrEqual(9);
     const text = center.textContent || '';
     expect(text.length * fs * 0.62).toBeLessThanOrEqual(220); // fits the hole estimate
+  });
+
+  it('decorative on-mark funnel and data labels do not intercept mark tooltip pointer events', () => {
+    const funnelEl = target();
+    track(
+      createChart('funnel', {
+        target: funnelEl,
+        data: [
+          { label: 'Visited', value: 1000 },
+          { label: 'Trial', value: 400 },
+        ],
+        width: 300,
+        height: 220,
+      }),
+    );
+    const funnelLabels = Array.from(funnelEl.querySelectorAll('.vd-chart-funnel-label'));
+    expect(funnelLabels.length).toBe(2);
+    for (const label of funnelLabels) {
+      expect(label.getAttribute('pointer-events')).toBe('none');
+    }
+
+    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    expect(css).toContain('.vd-chart-data-label');
+    expect(css).toMatch(/\.vd-chart-data-label[\s\S]*pointer-events:\s*none/);
   });
 });

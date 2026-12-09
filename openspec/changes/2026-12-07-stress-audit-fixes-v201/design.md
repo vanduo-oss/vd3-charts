@@ -23,18 +23,20 @@ chrome from the DOM *attributes* (deterministic in jsdom and browsers alike — 
   margin: `pad + maxTickChars * CHAR_W + TICK_GAP`, where `CHAR_W = 6.8`
   (11 px font), `TICK_GAP = 10`, `pad = yAxis.label ? 28 : 12`.
 - `.vd-chart-tick-x` labels + their applied `transform` → required bottom
-  margin: rotated (`-35°`) labels need `20 + 0.574 * maxW + 8`; horizontal
-  labels keep the 1.x `46`.
-- legend texts' `y` attributes + title presence → required top margin:
-  `max(title ? 24 : 0, legendLastBaseline + 6)`.
+  margin: vertical (`-90°`) rotated labels measure actual max label width and
+  leftward projection into `left` margin; horizontal labels keep the 1.x `46`.
+- legend texts' `y` attributes + title presence + data labels poking above
+  plot top → required top margin: `max(title ? 24 : 0, legendLastBaseline + 6)`.
 
-If any required margin exceeds the current one, the deltas are stored on
-`instance.layoutExtra` (merged into the margin inside `createSvgShell`) and the
-chart re-draws **at most once more** per `render()` call (a guard flag prevents
-loops; tick sets depend on plot width only, which doesn't change with
-top/bottom margins, so the pass converges immediately). When nothing overflows,
-`layoutExtra` stays zero and output is byte-identical to 2.0.0 — this is what
-keeps the 1.x dom-stability goldens green for non-defective inputs.
+`ChartInstance.render()` resets `this.layoutExtra = null` before drawing and
+`createSvgShell()` stashes `instance.baseMargin`; `computeLayoutExtra` measures
+deltas against `baseMargin` across up to 3 bounded draws so simultaneous
+left/right + top/bottom growth converges and never oscillates on re-renders
+(theme toggle, `update()`, resize, legend click, `resetZoom()`). When nothing
+overflows, `layoutExtra` stays zero and output is byte-identical to 2.0.0 —
+this is what keeps the 1.x dom-stability goldens green for non-defective inputs.
+After the final layout pass, `pruneOverlappingDataLabels` deterministically
+hides clashing `.vd-chart-data-label` nodes (`hideOverlap`-style).
 
 ### D2. Top chrome layout (title + top legend)
 
@@ -61,9 +63,10 @@ positions `px[i]` and formatted labels:
 2. If every label width `w <= 0.95 * slot` → render as today (goldens safe).
 3. Else if `slot >= 34 px` → keep all ticks, truncate labels with `…` to
    `floor(slot / 6.5) - 1` chars.
-4. Else → rotate `-35°` (`transform=rotate(-35 x y)`, `text-anchor=end`),
-   thin ticks to every `k`-th (`k = ceil(0.82 * maxW / slot)`), and truncate to
-   fit the bottom margin; the D1 pass grows `margin.bottom` accordingly.
+4. Else → rotate `-90°` (`transform=rotate(-90 x y)`, all `text-anchor=end`),
+   thin ticks to every `k`-th on a `>= 22 px` grid, and truncate to fit the
+   bottom margin; the D1 pass grows `margin.bottom` and `margin.left`
+   accordingly.
 5. Edge anchoring: first label `text-anchor=start` when `px[0] - w/2 < 0`,
    last `text-anchor=end` when `px[last] + w/2 > size.width`.
 
@@ -165,8 +168,9 @@ and `String(Number(v.toFixed(3)))` whenever that is non-zero or `v === 0`
   (same `attributeFilter`); the rAF-coalesced JSON theme compare already
   dedupes bursts.
 - `mixColor` parses `#rgb`, `#rrggbb`, `rgb()`, `rgba()`.
-- RTL: categorical band domains are reversed (`categories.slice().reverse()`)
-  in bar / multi-bar / waterfall / histogram when `direction: 'rtl'`.
+- RTL: categorical band/point domains are reversed (`categories.slice().reverse()`)
+  across bar / multi-bar / line / area / scatter / bubble / histogram / boxplot
+  / candlestick / waterfall / combo / heatmap when `direction: 'rtl'`.
 - `stack: 'percent'`: the multi-bar/multi-area renderers wrap `fmt` so y ticks
   render `0%..100%` unless `yFormat` is set.
 

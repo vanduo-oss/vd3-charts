@@ -44,7 +44,7 @@ test.describe('v2 capabilities smoke — built dist', () => {
     const types = await page.evaluate(() => (window as unknown as CapWindow).chartTypes);
     for (const kind of PLUGIN_TYPES) expect(types).toContain(kind);
     const version = await page.evaluate(() => (window as unknown as CapWindow).chartsVersion);
-    expect(version).toBe('2.0.2');
+    expect(version).toBe('2.0.1');
   });
 
   test('each plugin type renders SVG marks in a real browser', async ({ page }) => {

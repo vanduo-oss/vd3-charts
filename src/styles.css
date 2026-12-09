@@ -299,3 +299,11 @@
   stroke: var(--vd-color-primary, #5c7cfa);
   stroke-width: 2;
 }
+
+/* Decorative on-mark / center labels must not intercept mark hover/click */
+.vd-chart-data-label,
+.vd-chart-funnel-label,
+.vd-chart-center-label,
+.vd-chart-center-sublabel {
+  pointer-events: none;
+}

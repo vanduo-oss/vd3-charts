@@ -310,12 +310,12 @@ describe('resolveTheme — window branch (stubbed token cascade)', () => {
 });
 
 describe('charts version constant', () => {
-  it('VD_CHARTS_VERSION === "2.0.2"', () => {
-    expect(VD_CHARTS_VERSION).toBe('2.0.2');
+  it('VD_CHARTS_VERSION === "2.0.1"', () => {
+    expect(VD_CHARTS_VERSION).toBe('2.0.1');
   });
 
   it('matches package.json version', () => {
     expect(pkg.version).toBe(VD_CHARTS_VERSION);
-    expect(pkg.version).toBe('2.0.2');
+    expect(pkg.version).toBe('2.0.1');
   });
 });

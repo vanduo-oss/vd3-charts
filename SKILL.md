@@ -77,15 +77,17 @@ still wins over everything.
 
 Axes and chrome adapt to the container instead of clipping/overlapping:
 `ticks()` never renders outside the axis domain; crowded X labels are thinned,
-truncated with `…`, or rotated `-35°` (bottom margin grows to fit); the
-left/right margins grow to fit wide Y tick labels and the rotated axis label;
-`title` and a top legend share a row only when both fit (otherwise the legend
-starts below the title and the top margin grows to fit its rows); funnel stage
-labels keep a contrasting fill inside the trapezoid or move outside on narrow
-stages; donut/pie center labels scale to the hole and `legend: { toggle: true }`
-hides slices (also radar series); explicit `width`/`height` are honored
-without the 160/140 px floors. Charts that already fit render byte-identical
-to 2.0.0.
+truncated with `…`, or rotated `-90°` vertically (`text-anchor="end"`,
+`>= 22px` spacing, bottom and left margins grow to fit); the left/right margins
+grow to fit wide Y tick labels and the rotated axis label; `title` and a top
+legend share a row only when both fit (otherwise the legend starts below the
+title and the top margin grows to fit its rows); overlapping `dataLabels` are
+pruned deterministically (`hideOverlap`-style); funnel stage labels keep a
+contrasting fill inside the trapezoid or move outside on narrow stages;
+donut/pie center labels scale to the hole (truncated at the 9 px floor) and
+`legend: { toggle: true }` hides slices two-way (also radar series); explicit
+`width`/`height` are honored without the 160/140 px floors. Charts that already
+fit render byte-identical to 2.0.0.
 
 ### Plugin prop support (2.0.1)
 

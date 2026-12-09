@@ -102,13 +102,18 @@ test.describe('v2.0.1 stress-audit fixes — built dist, real text metrics', () 
     }
   });
 
-  test('LIB-04: crowded x labels never overlap and stay inside the svg', async ({ page }) => {
+  test('LIB-04: crowded x labels never overlap, never intrude into plot, and stay inside the svg', async ({
+    page,
+  }) => {
     const res = await page.evaluate(() => {
       const el = document.querySelector('#crowded')!;
       const svg = el.querySelector('svg')!;
       const svgBox = svg.getBoundingClientRect();
+      const clip = el.querySelector('clipPath rect')!;
+      const plotBottom = Number(clip.getAttribute('y')) + Number(clip.getAttribute('height'));
       return {
         svgWidth: Number(svg.getAttribute('width')),
+        plotBottom,
         ticks: Array.from(el.querySelectorAll('text.vd-chart-tick-x')).map((t) => {
           const r = (t as SVGGraphicsElement).getBoundingClientRect();
           return {
@@ -116,7 +121,6 @@ test.describe('v2.0.1 stress-audit fixes — built dist, real text metrics', () 
             y: r.y - svgBox.y,
             width: r.width,
             height: r.height,
-            ax: Number(t.getAttribute('x')), // anchor position (thinning grid)
             rotate: (t.getAttribute('transform') || '').includes('rotate'),
           };
         }),
@@ -128,14 +132,12 @@ test.describe('v2.0.1 stress-audit fixes — built dist, real text metrics', () 
       const a = res.ticks[i];
       expect(a.x).toBeGreaterThanOrEqual(-0.5);
       expect(a.x + a.width).toBeLessThanOrEqual(res.svgWidth + 0.5);
+      if (a.rotate) {
+        expect(a.y).toBeGreaterThanOrEqual(res.plotBottom - 2);
+      }
       for (let j = i + 1; j < res.ticks.length; j += 1) {
         const b = res.ticks[j];
-        if (a.rotate && b.rotate) {
-          // vertical (-90°) labels: 22px anchor grid, AABB ~13.5px wide → no overlap
-          expect(Math.abs(a.ax - b.ax)).toBeGreaterThanOrEqual(21.9);
-        } else {
-          expect(overlap(a, b)).toBe(0);
-        }
+        expect(overlap(a, b)).toBe(0);
       }
     }
     expect(rotated).toBe(true);
@@ -253,5 +255,145 @@ test.describe('v2.0.1 stress-audit fixes — built dist, real text metrics', () 
       return { negBarBottom: negBar.bottom, negLabelTop: negLabel.rect.top };
     });
     expect(res.negLabelTop).toBeGreaterThanOrEqual(res.negBarBottom - 0.5);
+  });
+});
+
+interface WorkbenchWindow {
+  __ready?: boolean;
+  __workbench: {
+    setTheme: (theme: 'light' | 'dark') => Promise<void>;
+    auditPage: (opts?: Record<string, unknown>) => {
+      summary: { chartCount: number; totalViolations: number };
+      charts: Array<{
+        testId: string;
+        plotBox: { left: number; top: number; width: number; height: number } | null;
+      }>;
+      violations: unknown[];
+    };
+    getHoverTarget: (testId: string) => { x: number; y: number; mode: string } | null;
+    inspectTooltip: (testId: string) => {
+      ok: boolean;
+      issues: string[];
+      contrast: number;
+    };
+    auditToSVG: (
+      filterTypes?: string[] | null,
+    ) => Promise<{ checked: number; failures: unknown[] }>;
+    settle: () => Promise<void>;
+  };
+}
+
+test.describe('v2.0.1 crucial-core Vue visual & lifecycle invariants (Tier 1)', () => {
+  const errors: string[] = [];
+  const vueWarnings: string[] = [];
+
+  test.beforeEach(async ({ page }) => {
+    errors.length = 0;
+    vueWarnings.length = 0;
+    page.on('console', (msg: ConsoleMessage) => {
+      const text = msg.text();
+      if (msg.type() === 'error') errors.push(text);
+      else if (msg.type() === 'warning' && text.includes('[Vue warn]')) vueWarnings.push(text);
+    });
+    page.on('pageerror', (err) => errors.push(String(err)));
+  });
+
+  test.afterEach(() => {
+    expect(errors, `console/page errors: ${errors.join(' | ')}`).toEqual([]);
+    expect(vueWarnings, `Vue warnings: ${vueWarnings.join(' | ')}`).toEqual([]);
+  });
+
+  test('all 16 Vue chart types pass visual, contrast, toSVG, and REG-01 3-pass theme toggle invariants', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/tests/e2e/fixtures/stress-workbench.html?preset=tier1&theme=light');
+    await page.waitForFunction(() => (window as unknown as WorkbenchWindow).__ready === true);
+
+    const r1 = await page.evaluate(() =>
+      (window as unknown as WorkbenchWindow).__workbench.auditPage(),
+    );
+    expect(r1.summary.chartCount).toBeGreaterThanOrEqual(18);
+    expect(r1.violations, `Render #1 (light) violations: ${JSON.stringify(r1.violations)}`).toEqual(
+      [],
+    );
+
+    // REG-01: Light -> Dark -> Light must preserve grown margins and pass all invariants
+    await page.evaluate(() => (window as unknown as WorkbenchWindow).__workbench.setTheme('dark'));
+    const r2 = await page.evaluate(() =>
+      (window as unknown as WorkbenchWindow).__workbench.auditPage(),
+    );
+    expect(r2.violations, `Render #2 (dark) violations: ${JSON.stringify(r2.violations)}`).toEqual(
+      [],
+    );
+
+    await page.evaluate(() => (window as unknown as WorkbenchWindow).__workbench.setTheme('light'));
+    const r3 = await page.evaluate(() =>
+      (window as unknown as WorkbenchWindow).__workbench.auditPage(),
+    );
+    expect(r3.violations, `Render #3 (light) violations: ${JSON.stringify(r3.violations)}`).toEqual(
+      [],
+    );
+
+    for (let i = 0; i < r1.charts.length; i += 1) {
+      expect(r2.charts[i].plotBox, r1.charts[i].testId).toEqual(r1.charts[i].plotBox);
+      expect(r3.charts[i].plotBox, r1.charts[i].testId).toEqual(r1.charts[i].plotBox);
+    }
+
+    const svgAudit = await page.evaluate(() =>
+      (window as unknown as WorkbenchWindow).__workbench.auditToSVG(),
+    );
+    expect(svgAudit.checked).toBeGreaterThanOrEqual(16);
+    expect(svgAudit.failures, `toSVG failures: ${JSON.stringify(svgAudit.failures)}`).toEqual([]);
+  });
+
+  test('REG-04 two-way donut legend toggle + 320px narrow viewport & tooltip bounds/contrast', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/tests/e2e/fixtures/stress-workbench.html?preset=tier1&theme=light');
+    await page.waitForFunction(() => (window as unknown as WorkbenchWindow).__ready === true);
+
+    const narrowAudit = await page.evaluate(() =>
+      (window as unknown as WorkbenchWindow).__workbench.auditPage(),
+    );
+    expect(
+      narrowAudit.violations,
+      `320px violations: ${JSON.stringify(narrowAudit.violations)}`,
+    ).toEqual([]);
+
+    // Narrow tooltip bounds & contrast check on cramped-bar
+    const target = await page.evaluate(() =>
+      (window as unknown as WorkbenchWindow).__workbench.getHoverTarget('cramped-bar'),
+    );
+    expect(target).toBeTruthy();
+    await page.mouse.move(target!.x, target!.y);
+    const tipCheck = await page.evaluate(() =>
+      (window as unknown as WorkbenchWindow).__workbench.inspectTooltip('cramped-bar'),
+    );
+    expect(tipCheck.ok, `tooltip issues: ${tipCheck.issues.join(', ')}`).toBe(true);
+
+    // REG-04: two-way legend toggle on cramped-donut
+    const donutCard = page.locator('[data-testid="cramped-donut"]');
+    const slicesBefore = await donutCard.locator('path.vd-chart-slice').count();
+    const legendItems = donutCard.locator('.vd-chart-legend-item');
+    const itemCount = await legendItems.count();
+    expect(slicesBefore).toBe(4);
+    expect(itemCount).toBe(4);
+
+    await legendItems.first().locator('rect').click();
+    expect(await donutCard.locator('path.vd-chart-slice').count()).toBe(3);
+    expect(await legendItems.count()).toBe(4);
+
+    // Hide remaining slices -> "No data" appears while legend stays interactive
+    for (let i = 1; i < itemCount; i += 1) {
+      await legendItems.nth(i).locator('rect').click();
+    }
+    await expect(donutCard.locator('.vd-chart-empty')).toBeVisible();
+    expect(await legendItems.count()).toBe(4);
+
+    // Restore first slice
+    await legendItems.first().locator('rect').click();
+    expect(await donutCard.locator('path.vd-chart-slice').count()).toBe(1);
   });
 });

@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'openspec/**', '.claude/**'],
+    ignores: ['dist/**', 'node_modules/**', 'openspec/**', '.claude/**', 'test-results/**', 'playwright-report/**'],
   },
   js.configs.recommended,
   // TypeScript rules scoped to .ts files only — the src here is plain JS plus

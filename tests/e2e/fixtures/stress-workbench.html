@@ -1,0 +1,1314 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vd3-charts v2.0.1 Stress & Visual QA Workbench</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/dist/vd3-charts.css" />
+    <style>
+      :root,
+      [data-theme='light'] {
+        --vd-bg-primary: #ffffff;
+        --vd-bg-secondary: #f8f9fa;
+        --vd-border-color: #dee2e6;
+        --vd-border-color-light: #e9ecef;
+        --vd-text-primary: #1a1d20;
+        --vd-text-muted: #5c6670;
+        --vd-color-primary: #364fc7;
+        --vd-color-info: #0b7285;
+        --vd-color-success: #2b8a3e;
+        --vd-color-warning: #d9480f;
+        --vd-color-error: #c92a2a;
+        --page-bg: #f1f3f5;
+        --card-bg: #ffffff;
+        --card-border: #dee2e6;
+      }
+
+      [data-theme='dark'] {
+        --vd-bg-primary: #161922;
+        --vd-bg-secondary: #1e222e;
+        --vd-border-color: #363c4e;
+        --vd-border-color-light: #2b3040;
+        --vd-text-primary: #eef1f6;
+        --vd-text-muted: #a9b1c2;
+        --vd-color-primary: #748ffc;
+        --vd-color-info: #4dabf7;
+        --vd-color-success: #51cf66;
+        --vd-color-warning: #ffd43b;
+        --vd-color-error: #ff6b6b;
+        --page-bg: #0f1117;
+        --card-bg: #161922;
+        --card-border: #2b3040;
+      }
+
+      [data-theme='custom'] {
+        --vd-bg-primary: #fff8eb;
+        --vd-bg-secondary: #fef1d8;
+        --vd-border-color: #d6b685;
+        --vd-border-color-light: #ebd6b0;
+        --vd-text-primary: #2e2012;
+        --vd-text-muted: #6c5338;
+        --vd-chart-1: #9c36b5;
+        --vd-chart-2: #0ca678;
+        --vd-chart-3: #e8590c;
+        --vd-chart-4: #1971c2;
+        --card-bg: #fff8eb;
+        --card-border: #d6b685;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 12px;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: var(--page-bg);
+        color: var(--vd-text-primary);
+      }
+
+      main {
+        max-width: 1400px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .section-block {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .section-title {
+        margin: 0;
+        font-size: 0.95rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: var(--vd-text-primary);
+      }
+
+      .cramped-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: flex-start;
+      }
+
+      .stress-card {
+        background: var(--card-bg);
+        border: 1px solid var(--card-border);
+        border-radius: 8px;
+        padding: 8px;
+        max-width: 100%;
+      }
+
+      .card-head {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--vd-text-muted);
+        margin-bottom: 6px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .card-box {
+        max-width: 100%;
+        background: var(--card-bg);
+      }
+
+      .dash-grid {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      .dash-grid.cols-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .dash-grid.cols-1 {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      @media (max-width: 1024px) {
+        .dash-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 560px) {
+        .dash-grid,
+        .dash-grid.cols-2 {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .theme-grid {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      }
+
+      .theme-panel {
+        background: var(--card-bg);
+        border: 1px solid var(--card-border);
+        border-radius: 8px;
+        padding: 10px;
+        color: var(--vd-text-primary);
+        max-width: 100%;
+      }
+
+      .edge-grid {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      }
+    </style>
+    <script type="importmap">
+      { "imports": { "vue": "/node_modules/vue/dist/vue.esm-browser.js" } }
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <script type="module">
+      import { computed, createApp, defineComponent, h, nextTick, onMounted, reactive, ref } from 'vue';
+      import {
+        VdAreaChart,
+        VdBarChart,
+        VdChart,
+        VdDonutChart,
+        VdLineChart,
+        VdPieChart,
+        VdScatterChart,
+        createChart,
+        useChart,
+      } from '/dist/index.js';
+      import {
+        auditPageVisualInvariants,
+        getHoverTargetForCard,
+        inspectActiveTooltip,
+      } from '/tests/e2e/fixtures/visual-audit.js';
+
+      const params = new URLSearchParams(window.location.search);
+      const initialTheme = params.get('theme') === 'dark' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', initialTheme);
+
+      const preset = params.get('preset') || 'full';
+      const typeParam = params.get('types');
+      const allowedTypes = typeParam
+        ? new Set(
+            typeParam
+              .split(',')
+              .map((s) => s.trim().toLowerCase())
+              .filter(Boolean),
+          )
+        : null;
+      const sectionParam = params.get('sections');
+      const allowedSections = sectionParam
+        ? new Set(
+            sectionParam
+              .split(',')
+              .map((s) => s.trim().toLowerCase())
+              .filter(Boolean),
+          )
+        : null;
+
+      function includeSection(name) {
+        return !allowedSections || allowedSections.has(name);
+      }
+
+      function includeType(type, tier1) {
+        if (preset === 'tier1' && !tier1) return false;
+        if (!allowedTypes) return true;
+        return allowedTypes.has(type);
+      }
+
+      const BUILTIN_COMPONENTS = {
+        bar: VdBarChart,
+        line: VdLineChart,
+        area: VdAreaChart,
+        scatter: VdScatterChart,
+        donut: VdDonutChart,
+        pie: VdPieChart,
+      };
+
+      const UseChartCard = defineComponent({
+        name: 'UseChartCard',
+        props: {
+          testId: { type: String, required: true },
+          options: { type: Object, required: true },
+        },
+        setup(props) {
+          const { el, instance } = useChart(props.options);
+          onMounted(() => {
+            window.__vdInstances = window.__vdInstances || {};
+            const inst = instance();
+            if (inst) window.__vdInstances[props.testId] = inst;
+          });
+          return () => h('div', { ref: el });
+        },
+      });
+
+      const ChartRender = defineComponent({
+        name: 'ChartRender',
+        props: {
+          chartType: { type: String, required: true },
+          propsObj: { type: Object, required: true },
+          testId: { type: String, required: true },
+          useComposable: { type: Boolean, default: false },
+        },
+        setup(props) {
+          return () => {
+            if (props.useComposable) {
+              return h(UseChartCard, {
+                testId: props.testId,
+                options: { type: props.chartType, ...props.propsObj },
+              });
+            }
+            const Comp = BUILTIN_COMPONENTS[props.chartType];
+            if (Comp) return h(Comp, props.propsObj);
+            return h(VdChart, { type: props.chartType, ...props.propsObj });
+          };
+        },
+      });
+
+      // Shared datasets
+      const barData = [
+        { quarter: 'Q1', revenue: 42 },
+        { quarter: 'Q2', revenue: 68 },
+        { quarter: 'Q3', revenue: 54 },
+        { quarter: 'Q4', revenue: 91 },
+      ];
+      const lineData = [
+        { month: 'Jan', a: 28, b: 19 },
+        { month: 'Feb', a: 45, b: 32 },
+        { month: 'Mar', a: 39, b: 48 },
+        { month: 'Apr', a: 62, b: 41 },
+        { month: 'May', a: 74, b: 59 },
+      ];
+      const scatterData = [
+        { x: 12, y: 24, group: 'Alpha' },
+        { x: 25, y: 41, group: 'Alpha' },
+        { x: 38, y: 33, group: 'Beta' },
+        { x: 47, y: 58, group: 'Beta' },
+        { x: 61, y: 49, group: 'Alpha' },
+        { x: 74, y: 72, group: 'Beta' },
+      ];
+      const pieData = [
+        { label: 'Direct', value: 42 },
+        { label: 'Organic', value: 28 },
+        { label: 'Referral', value: 18 },
+        { label: 'Paid', value: 12 },
+      ];
+      const gaugeThresholds = [
+        { value: 50, color: '#fa5252' },
+        { value: 80, color: '#fab005' },
+        { value: 100, color: '#40c057' },
+      ];
+      const heatmapCompact = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].flatMap((x, di) =>
+        ['AM', 'Mid', 'PM'].map((y, si) => ({ x, y, value: ((di * 3 + si * 2) % 9) + 1 })),
+      );
+      const boxplotCompact = [
+        { label: 'Ctrl', values: [12, 14, 15, 16, 17, 19, 21] },
+        { label: 'Var A', values: [15, 17, 19, 20, 22, 25, 29] },
+        { label: 'Var B', values: [10, 13, 14, 18, 21, 23, 27] },
+      ];
+      const candlestickCompact = [
+        { x: 'Mon', open: 102, high: 112, low: 98, close: 109 },
+        { x: 'Tue', open: 109, high: 115, low: 104, close: 106 },
+        { x: 'Wed', open: 106, high: 118, low: 105, close: 117 },
+        { x: 'Thu', open: 117, high: 121, low: 110, close: 112 },
+        { x: 'Fri', open: 112, high: 124, low: 111, close: 122 },
+      ];
+      const histogramData = Array.from({ length: 48 }, (_, i) => ({
+        value: Math.round(50 + 28 * Math.sin(i / 4) + (i % 9)),
+      }));
+      const waterfallCompact = [
+        { label: 'Start', value: 120 },
+        { label: 'Sales', value: 55 },
+        { label: 'COGS', value: -34 },
+        { label: 'Ops', value: -18 },
+        { label: 'Net', value: 123, total: true },
+      ];
+      const funnelCompact = [
+        { label: 'Visited', value: 1200 },
+        { label: 'Trial', value: 540 },
+        { label: 'Active', value: 280 },
+        { label: 'Paid', value: 110 },
+      ];
+      const radarCompact = [
+        { axis: 'Speed', A: 84, B: 62 },
+        { axis: 'Power', A: 58, B: 88 },
+        { axis: 'Range', A: 72, B: 64 },
+        { axis: 'Safety', A: 79, B: 74 },
+        { axis: 'Cost', A: 66, B: 81 },
+      ];
+      const bubbleCompact = [
+        { x: 10, y: 20, r: 12, group: 'Core' },
+        { x: 24, y: 35, r: 32, group: 'Edge' },
+        { x: 38, y: 28, r: 18, group: 'Core' },
+        { x: 52, y: 48, r: 42, group: 'Edge' },
+        { x: 66, y: 40, r: 24, group: 'Core' },
+      ];
+      const comboCompact = [
+        { x: 'Jan', revenue: 120, margin: 18 },
+        { x: 'Feb', revenue: 165, margin: 22 },
+        { x: 'Mar', revenue: 142, margin: 19 },
+        { x: 'Apr', revenue: 198, margin: 26 },
+      ];
+
+      // Torture datasets
+      const twentyLongBars = Array.from({ length: 20 }, (_, i) => ({
+        category: `Enterprise Region ${String(i + 1).padStart(2, '0')} Quarterly`,
+        revenue: Math.round(25 + ((i * 37) % 85)),
+      }));
+      const tenSliceDonut = [
+        { label: 'North America Enterprise Cloud', value: 240 },
+        { label: 'Western Europe Strategic Accounts', value: 195 },
+        { label: 'Asia-Pacific High Growth Segment', value: 165 },
+        { label: 'Latin America Commercial Direct', value: 112 },
+        { label: 'Middle East & Africa Partners', value: 88 },
+        { label: 'Nordics Self-Serve Subscriptions', value: 74 },
+        { label: 'Public Sector & Education Grants', value: 63 },
+        { label: 'Global OEM Embedded Licensing', value: 52 },
+        { label: 'Marketplace Channel Resellers', value: 41 },
+        { label: 'Legacy On-Premise Maintenance', value: 29 },
+      ];
+      const longFunnelData = [
+        { label: 'Organic Search Landing Visitors', value: 18400 },
+        { label: 'Interactive Sandbox Engaged', value: 8920 },
+        { label: 'Workspace Account Created', value: 4150 },
+        { label: 'Team Invite & API Key Active', value: 1940 },
+        { label: 'Enterprise Annual Contract', value: 620 },
+      ];
+      const data3k = Array.from({ length: 3000 }, (_, i) => ({
+        x: i,
+        y: Math.round((50 + Math.sin(i / 45) * 35 + (i / 3000) * 40) * 100) / 100,
+      }));
+
+      // Dashboard reactive state
+      const dashState = reactive({
+        labelMode: 'short',
+        dataLabels: false,
+        cols: 4,
+      });
+
+      function lbl(s, l, e) {
+        if (dashState.labelMode === 'short') return s;
+        if (dashState.labelMode === 'long') return l;
+        return e;
+      }
+
+      const crampedCards = [
+        {
+          id: 'cramped-bar',
+          type: 'bar',
+          tier1: true,
+          title: 'bar (180x160)',
+          boxStyle: 'width: 180px; height: 160px',
+          props: { data: barData, x: 'quarter', y: 'revenue', yIncludeZero: true, height: 160, title: 'Cramped Bar' },
+        },
+        {
+          id: 'cramped-line',
+          type: 'line',
+          tier1: true,
+          title: 'line (220x180)',
+          boxStyle: 'width: 220px; height: 180px',
+          props: {
+            data: lineData,
+            x: 'month',
+            series: [
+              { name: 'Series A', y: 'a' },
+              { name: 'Series B', y: 'b' },
+            ],
+            height: 180,
+            title: 'Cramped Line',
+          },
+        },
+        {
+          id: 'cramped-area',
+          type: 'area',
+          tier1: true,
+          title: 'area (220x180)',
+          boxStyle: 'width: 220px; height: 180px',
+          props: {
+            data: lineData,
+            x: 'month',
+            series: [
+              { name: 'Web', y: 'a' },
+              { name: 'App', y: 'b' },
+            ],
+            stack: true,
+            height: 180,
+            title: 'Cramped Area',
+          },
+        },
+        {
+          id: 'cramped-scatter',
+          type: 'scatter',
+          tier1: true,
+          title: 'scatter (220x180)',
+          boxStyle: 'width: 220px; height: 180px',
+          props: { data: scatterData, x: 'x', y: 'y', color: 'group', height: 180, title: 'Cramped Scatter' },
+        },
+        {
+          id: 'cramped-donut',
+          type: 'donut',
+          tier1: true,
+          title: 'donut (200x180)',
+          boxStyle: 'width: 200px; height: 180px',
+          props: {
+            data: pieData,
+            label: 'label',
+            value: 'value',
+            centerLabel: '100',
+            centerSubLabel: 'Total',
+            legend: { position: 'top', toggle: true },
+            height: 180,
+            title: 'Cramped Donut',
+          },
+        },
+        {
+          id: 'cramped-pie',
+          type: 'pie',
+          tier1: true,
+          title: 'pie (200x180, dataLabels)',
+          boxStyle: 'width: 200px; height: 180px',
+          props: {
+            data: pieData,
+            label: 'label',
+            value: 'value',
+            dataLabels: true,
+            legend: { toggle: true },
+            height: 180,
+            title: 'Cramped Pie',
+          },
+        },
+        {
+          id: 'cramped-gauge',
+          type: 'gauge',
+          tier1: true,
+          title: 'gauge (210x170)',
+          boxStyle: 'width: 210px; height: 170px',
+          props: {
+            data: [{ value: 78, max: 100 }],
+            thresholds: gaugeThresholds,
+            label: 'SLO Attainment',
+            height: 170,
+            title: 'Cramped Gauge',
+          },
+        },
+        {
+          id: 'cramped-heatmap',
+          type: 'heatmap',
+          tier1: true,
+          title: 'heatmap (250x190)',
+          boxStyle: 'width: 250px; height: 190px',
+          props: {
+            data: heatmapCompact,
+            x: 'x',
+            y: 'y',
+            value: 'value',
+            dataLabels: true,
+            height: 190,
+            title: 'Global Service Utilization Matrix',
+          },
+        },
+        {
+          id: 'cramped-boxplot',
+          type: 'boxplot',
+          tier1: true,
+          title: 'boxplot (220x180)',
+          boxStyle: 'width: 220px; height: 180px',
+          props: { data: boxplotCompact, label: 'label', values: 'values', height: 180, title: 'Cramped Boxplot' },
+        },
+        {
+          id: 'cramped-candlestick',
+          type: 'candlestick',
+          tier1: true,
+          title: 'candlestick (240x180)',
+          boxStyle: 'width: 240px; height: 180px',
+          props: { data: candlestickCompact, x: 'x', height: 180, title: 'Cramped Candle' },
+        },
+        {
+          id: 'cramped-histogram',
+          type: 'histogram',
+          tier1: true,
+          title: 'histogram (240x180, dataLabels)',
+          boxStyle: 'width: 240px; height: 180px',
+          props: {
+            data: histogramData,
+            value: 'value',
+            bins: 8,
+            dataLabels: true,
+            height: 180,
+            title: 'Cramped Histogram',
+          },
+        },
+        {
+          id: 'cramped-waterfall',
+          type: 'waterfall',
+          tier1: true,
+          title: 'waterfall (240x180, dataLabels)',
+          boxStyle: 'width: 240px; height: 180px',
+          props: {
+            data: waterfallCompact,
+            label: 'label',
+            value: 'value',
+            dataLabels: true,
+            height: 180,
+            title: 'Cramped Waterfall',
+          },
+        },
+        {
+          id: 'cramped-funnel',
+          type: 'funnel',
+          tier1: true,
+          title: 'funnel (260x200)',
+          boxStyle: 'width: 260px; height: 200px',
+          props: { data: longFunnelData, label: 'label', value: 'value', height: 200, title: 'Acquisition Funnel' },
+        },
+        {
+          id: 'cramped-radar',
+          type: 'radar',
+          tier1: true,
+          title: 'radar (260x220)',
+          boxStyle: 'width: 260px; height: 220px',
+          props: {
+            data: radarCompact,
+            axis: 'axis',
+            series: [
+              { name: 'Core V2', y: 'A' },
+              { name: 'Legacy V1', y: 'B' },
+            ],
+            legend: { toggle: true },
+            height: 220,
+            title: 'Cramped Radar',
+          },
+        },
+        {
+          id: 'cramped-bubble',
+          type: 'bubble',
+          tier1: true,
+          title: 'bubble (240x190)',
+          boxStyle: 'width: 240px; height: 190px',
+          props: {
+            data: bubbleCompact,
+            x: 'x',
+            y: 'y',
+            r: 'r',
+            color: 'group',
+            dataLabels: true,
+            height: 190,
+            title: 'Cramped Bubble',
+          },
+        },
+        {
+          id: 'cramped-combo',
+          type: 'combo',
+          tier1: true,
+          title: 'combo (280x210, dual-axis)',
+          boxStyle: 'width: 280px; height: 210px',
+          props: {
+            data: comboCompact,
+            x: 'x',
+            series: [
+              { name: 'Revenue ($M)', y: 'revenue', type: 'bar' },
+              { name: 'Margin (%)', y: 'margin', type: 'line', axis: 'right' },
+            ],
+            yAxisRight: { label: 'Margin %' },
+            legend: { position: 'right' },
+            dataLabels: true,
+            height: 210,
+            title: 'Dual-Axis Combo',
+          },
+        },
+        // Short banners & torture cases
+        {
+          id: 'banner-bar-130',
+          type: 'bar',
+          tier1: false,
+          title: 'short banner bar (420x130)',
+          boxStyle: 'width: 420px; height: 130px',
+          props: { data: barData, x: 'quarter', y: 'revenue', height: 130, title: 'Short Banner' },
+        },
+        {
+          id: 'torture-20bars',
+          type: 'bar',
+          tier1: true,
+          title: '20 bars long rotated labels',
+          boxStyle: 'width: 320px; height: 280px',
+          props: {
+            data: twentyLongBars,
+            x: 'category',
+            y: 'revenue',
+            dataLabels: true,
+            height: 280,
+            title: '20-Bar Crowded X-Axis',
+          },
+        },
+        {
+          id: 'torture-10slice-donut',
+          type: 'donut',
+          tier1: true,
+          title: '10-slice donut long labels + centerLabel',
+          boxStyle: 'width: 280px; height: 280px',
+          props: {
+            data: tenSliceDonut,
+            label: 'label',
+            value: 'value',
+            centerLabel: 'Total Attribution Share 1,059,000',
+            centerSubLabel: 'FY2026 Enterprise',
+            legend: { position: 'top', toggle: true },
+            height: 280,
+            title: 'Regional Attribution Breakdown',
+          },
+        },
+      ];
+
+      const dashboardCards = computed(() => {
+        const bData = [
+          { x: lbl('Q1', 'Quarter 1 FY26', 'North America Enterprise Q1 FY2026'), y: 42 },
+          { x: lbl('Q2', 'Quarter 2 FY26', 'EMEA Strategic Accounts Q2 FY2026'), y: 68 },
+          { x: lbl('Q3', 'Quarter 3 FY26', 'APAC Commercial Growth Q3 FY2026'), y: 54 },
+          { x: lbl('Q4', 'Quarter 4 FY26', 'Global Channel Partners Q4 FY2026'), y: 91 },
+        ];
+        const lData = [
+          { x: lbl('Jan', 'January 2026', 'Reporting Period 01 - January 2026'), a: 34, b: 22 },
+          { x: lbl('Feb', 'February 2026', 'Reporting Period 02 - February 2026'), a: 49, b: 36 },
+          { x: lbl('Mar', 'March 2026', 'Reporting Period 03 - March 2026'), a: 44, b: 48 },
+          { x: lbl('Apr', 'April 2026', 'Reporting Period 04 - April 2026'), a: 67, b: 53 },
+        ];
+        const lSeries = [
+          { name: lbl('Web', 'Web Sessions', 'Authenticated Web Application Sessions'), y: 'a' },
+          { name: lbl('App', 'Mobile App', 'Native iOS & Android Active Sessions'), y: 'b' },
+        ];
+        const dData = [
+          { label: lbl('Direct', 'Direct Sales', 'Direct Enterprise Account Sales Channel'), value: 44 },
+          { label: lbl('Org', 'Organic Search', 'Organic Search & Content Acquisition'), value: 26 },
+          { label: lbl('Ref', 'Partner Referral', 'Strategic Ecosystem Partner Referrals'), value: 18 },
+          { label: lbl('Paid', 'Paid Campaigns', 'Paid Demand Generation Campaigns'), value: 12 },
+        ];
+        const pData = [
+          { label: lbl('US', 'United States', 'United States & Canada Commercial'), value: 48 },
+          { label: lbl('EU', 'European Union', 'Western & Central European Markets'), value: 27 },
+          { label: lbl('APAC', 'Asia-Pacific', 'Asia-Pacific & Japan High Growth'), value: 16 },
+          { label: lbl('ROW', 'Rest of World', 'Latin America & Middle East Regions'), value: 9 },
+        ];
+        const fData = [
+          { label: lbl('Visit', 'Site Visitors', 'Unique Organic Landing Visitors'), value: 4200 },
+          { label: lbl('Trial', 'Sandbox Trial', 'Interactive Sandbox Engaged Users'), value: 1850 },
+          { label: lbl('Act', 'Activated Teams', 'Workspace Activated With API Key'), value: 890 },
+          { label: lbl('Paid', 'Annual Contract', 'Closed Enterprise Annual Contracts'), value: 310 },
+        ];
+        const dl = dashState.dataLabels;
+        return [
+          {
+            id: 'dash-bar',
+            type: 'bar',
+            title: lbl('Revenue', 'Quarterly Revenue', 'Quarterly Enterprise Recurring Revenue'),
+            props: { data: bData, x: 'x', y: 'y', dataLabels: dl, height: 220, title: lbl('Revenue', 'Quarterly Revenue', 'Quarterly Enterprise Recurring Revenue') },
+          },
+          {
+            id: 'dash-line',
+            type: 'line',
+            title: lbl('Sessions', 'Active Sessions', 'Monthly Active Platform Sessions'),
+            props: { data: lData, x: 'x', series: lSeries, dataLabels: dl, height: 220, title: lbl('Sessions', 'Active Sessions', 'Monthly Active Platform Sessions') },
+          },
+          {
+            id: 'dash-area',
+            type: 'area',
+            title: lbl('Traffic', 'Cluster Traffic', 'Production vs Staging Traffic Volume'),
+            props: { data: lData, x: 'x', series: lSeries, stack: true, dataLabels: dl, height: 220, title: lbl('Traffic', 'Cluster Traffic', 'Production vs Staging Traffic Volume') },
+          },
+          {
+            id: 'dash-scatter',
+            type: 'scatter',
+            title: lbl('Latency', 'Node Latency', 'Regional Edge Node Latency Scatter'),
+            props: { data: scatterData, x: 'x', y: 'y', color: 'group', dataLabels: dl, height: 220, title: lbl('Latency', 'Node Latency', 'Regional Edge Node Latency Scatter') },
+          },
+          {
+            id: 'dash-donut',
+            type: 'donut',
+            title: lbl('Channels', 'Acquisition Mix', 'Enterprise Acquisition Channel Attribution'),
+            props: { data: dData, label: 'label', value: 'value', dataLabels: dl, centerLabel: lbl('100%', '100% Share', 'Total Attribution Share 100%'), height: 220, title: lbl('Channels', 'Acquisition Mix', 'Enterprise Acquisition Channel Attribution') },
+          },
+          {
+            id: 'dash-pie',
+            type: 'pie',
+            title: lbl('Regions', 'Regional Split', 'Global Commercial Revenue Distribution'),
+            props: { data: pData, label: 'label', value: 'value', dataLabels: dl, height: 220, title: lbl('Regions', 'Regional Split', 'Global Commercial Revenue Distribution') },
+          },
+          {
+            id: 'dash-gauge',
+            type: 'gauge',
+            title: lbl('SLA', 'Uptime SLA', 'Global Platform Availability Attainment'),
+            props: { data: [{ value: 82, max: 100 }], thresholds: gaugeThresholds, label: lbl('Uptime', 'Availability', 'Rolling 30-Day Availability'), height: 220, title: lbl('SLA', 'Uptime SLA', 'Global Platform Availability Attainment') },
+          },
+          {
+            id: 'dash-heatmap',
+            type: 'heatmap',
+            title: lbl('Load', 'Service Load', 'Hourly Cluster Utilization Matrix'),
+            props: { data: heatmapCompact, x: 'x', y: 'y', value: 'value', dataLabels: dl, height: 220, title: lbl('Load', 'Service Load', 'Hourly Cluster Utilization Matrix') },
+          },
+          {
+            id: 'dash-boxplot',
+            type: 'boxplot',
+            title: lbl('Spread', 'Cohort Spread', 'Checkout Latency Distribution By Variant'),
+            props: { data: boxplotCompact, label: 'label', values: 'values', height: 220, title: lbl('Spread', 'Cohort Spread', 'Checkout Latency Distribution By Variant') },
+          },
+          {
+            id: 'dash-candlestick',
+            type: 'candlestick',
+            title: lbl('OHLC', 'Session OHLC', 'Daily Index Trading Range Summary'),
+            props: { data: candlestickCompact, x: 'x', height: 220, title: lbl('OHLC', 'Session OHLC', 'Daily Index Trading Range Summary') },
+          },
+          {
+            id: 'dash-histogram',
+            type: 'histogram',
+            title: lbl('Bins', 'Latency Bins', 'Request Duration Histogram Distribution'),
+            props: { data: histogramData, value: 'value', bins: 8, dataLabels: dl, height: 220, title: lbl('Bins', 'Latency Bins', 'Request Duration Histogram Distribution') },
+          },
+          {
+            id: 'dash-waterfall',
+            type: 'waterfall',
+            title: lbl('ARR', 'ARR Bridge', 'Annual Recurring Revenue Movement Bridge'),
+            props: { data: waterfallCompact, label: 'label', value: 'value', dataLabels: dl, height: 220, title: lbl('ARR', 'ARR Bridge', 'Annual Recurring Revenue Movement Bridge') },
+          },
+          {
+            id: 'dash-funnel',
+            type: 'funnel',
+            title: lbl('Funnel', 'Conversion Funnel', 'Enterprise Self-Serve Conversion Funnel'),
+            props: { data: fData, label: 'label', value: 'value', height: 220, title: lbl('Funnel', 'Conversion Funnel', 'Enterprise Self-Serve Conversion Funnel') },
+          },
+          {
+            id: 'dash-radar',
+            type: 'radar',
+            title: lbl('Score', 'Benchmark Radar', 'Runtime & Accessibility Capability Radar'),
+            props: { data: radarCompact, axis: 'axis', series: [{ name: 'V2', y: 'A' }, { name: 'V1', y: 'B' }], height: 220, title: lbl('Score', 'Benchmark Radar', 'Runtime & Accessibility Capability Radar') },
+          },
+          {
+            id: 'dash-bubble',
+            type: 'bubble',
+            title: lbl('Impact', 'Segment Impact', 'Account Volume vs Expansion Impact'),
+            props: { data: bubbleCompact, x: 'x', y: 'y', r: 'r', color: 'group', dataLabels: dl, height: 220, title: lbl('Impact', 'Segment Impact', 'Account Volume vs Expansion Impact') },
+          },
+          {
+            id: 'dash-combo',
+            type: 'combo',
+            title: lbl('Combo', 'Rev & Margin', 'Monthly Revenue vs Operating Margin'),
+            props: { data: comboCompact, x: 'x', series: [{ name: lbl('Rev', 'Revenue', 'Gross Revenue'), y: 'revenue', type: 'bar' }, { name: lbl('Mgn', 'Margin', 'Operating Margin %'), y: 'margin', type: 'line', axis: 'right' }], yAxisRight: { label: '%' }, dataLabels: dl, height: 220, title: lbl('Combo', 'Rev & Margin', 'Monthly Revenue vs Operating Margin') },
+          },
+          {
+            id: 'dash-kpi-1',
+            type: 'bar',
+            title: 'KPI Bar',
+            props: { data: barData, x: 'quarter', y: 'revenue', dataLabels: dl, legend: false, height: 150, title: lbl('MRR', 'Monthly MRR', 'Net Monthly Recurring Revenue') },
+          },
+          {
+            id: 'dash-kpi-2',
+            type: 'line',
+            title: 'KPI Line',
+            props: { data: lineData, x: 'month', y: 'a', dataLabels: dl, legend: false, height: 150, title: lbl('DAU', 'Daily Active', 'Trailing 30-Day Active Accounts') },
+          },
+          {
+            id: 'dash-kpi-3',
+            type: 'donut',
+            title: 'KPI Donut',
+            props: { data: dData, label: 'label', value: 'value', dataLabels: dl, legend: false, centerLabel: '88%', height: 150, title: lbl('NRR', 'Net Retention', 'Net Dollar Retention Rate') },
+          },
+          {
+            id: 'dash-kpi-4',
+            type: 'gauge',
+            title: 'KPI Gauge',
+            props: { data: [{ value: 91, max: 100 }], thresholds: gaugeThresholds, label: 'CSAT', height: 150, title: lbl('CSAT', 'Customer CSAT', 'Enterprise Support Satisfaction') },
+          },
+        ];
+      });
+
+      const themeCards = [
+        {
+          id: 'theme-scoped-light',
+          type: 'bar',
+          scopeTheme: 'light',
+          title: 'Scoped [data-theme="light"]',
+          props: { data: barData, x: 'quarter', y: 'revenue', dataLabels: true, height: 220, title: 'Scoped Light' },
+        },
+        {
+          id: 'theme-scoped-dark',
+          type: 'line',
+          scopeTheme: 'dark',
+          title: 'Scoped [data-theme="dark"]',
+          props: { data: lineData, x: 'month', series: [{ name: 'A', y: 'a' }, { name: 'B', y: 'b' }], height: 220, title: 'Scoped Dark' },
+        },
+        {
+          id: 'theme-scoped-custom',
+          type: 'bar',
+          scopeTheme: 'custom',
+          title: 'Scoped Custom Tokens',
+          props: { data: barData, x: 'quarter', y: 'revenue', height: 220, title: 'Custom Tokens' },
+        },
+        {
+          id: 'theme-palette-colorblind-pie',
+          type: 'pie',
+          title: 'palette="colorblind" Pie (on-mark contrast)',
+          props: {
+            data: [
+              { label: 'One', value: 30 },
+              { label: 'Two', value: 25 },
+              { label: 'Three', value: 20 },
+              { label: 'Four', value: 15 },
+              { label: 'Five', value: 10 },
+            ],
+            label: 'label',
+            value: 'value',
+            palette: 'colorblind',
+            dataLabels: true,
+            height: 230,
+            title: 'Colorblind Palette',
+          },
+        },
+        {
+          id: 'theme-rtl-bar',
+          type: 'bar',
+          title: 'direction="rtl" Bar',
+          props: { data: barData, x: 'quarter', y: 'revenue', direction: 'rtl', height: 220, title: 'RTL Categorical Bar' },
+        },
+        {
+          id: 'theme-rtl-candlestick',
+          type: 'candlestick',
+          title: 'direction="rtl" Candlestick',
+          props: { data: candlestickCompact, x: 'x', direction: 'rtl', height: 220, title: 'RTL Candlestick' },
+        },
+      ];
+
+      const edgeCards = [
+        {
+          id: 'edge-empty-bar',
+          type: 'bar',
+          expectedEmpty: true,
+          title: 'Empty Bar',
+          props: { data: [], x: 'x', y: 'y', height: 200, title: 'Empty Bar' },
+        },
+        {
+          id: 'edge-empty-donut',
+          type: 'donut',
+          expectedEmpty: true,
+          title: 'Empty Donut',
+          props: { data: [], label: 'label', value: 'value', height: 200, title: 'Empty Donut' },
+        },
+        {
+          id: 'edge-zeros-donut',
+          type: 'donut',
+          expectedEmpty: true,
+          title: 'All-Zeros Donut',
+          props: {
+            data: [
+              { label: 'A', value: 0 },
+              { label: 'B', value: 0 },
+            ],
+            label: 'label',
+            value: 'value',
+            height: 200,
+            title: 'Zero Donut',
+          },
+        },
+        {
+          id: 'edge-single-datum',
+          type: 'line',
+          title: 'Single Datum Line',
+          props: { data: [{ x: 'Only', y: 42 }], x: 'x', y: 'y', points: true, height: 200, title: 'Single Datum' },
+        },
+        {
+          id: 'edge-billions',
+          type: 'bar',
+          tier1: true,
+          title: 'Billion-Scale Y Ticks (1e9)',
+          props: {
+            data: [
+              { x: 'FY24', y: 500_000_000 },
+              { x: 'FY25', y: 1_800_000_000 },
+              { x: 'FY26', y: 3_200_000_000 },
+            ],
+            x: 'x',
+            y: 'y',
+            yAxis: { label: 'Revenue ($)' },
+            height: 240,
+            title: 'Billion-Scale Y',
+          },
+        },
+        {
+          id: 'edge-submilli',
+          type: 'line',
+          title: 'Sub-Milli Values (0.0001)',
+          props: {
+            data: [
+              { x: 'T1', y: 0.00012 },
+              { x: 'T2', y: 0.00038 },
+              { x: 'T3', y: 0.00025 },
+              { x: 'T4', y: 0.00049 },
+            ],
+            x: 'x',
+            y: 'y',
+            points: true,
+            dataLabels: true,
+            height: 220,
+            title: 'Sub-Milli Line',
+          },
+        },
+        {
+          id: 'edge-null-grouped-bar',
+          type: 'bar',
+          title: 'Grouped Bar y:null gap',
+          props: {
+            data: [
+              { x: 'Jan', a: 45, b: 60 },
+              { x: 'Feb', a: null, b: 72 },
+              { x: 'Mar', a: 58, b: 51 },
+            ],
+            x: 'x',
+            series: [
+              { name: 'Alpha', y: 'a' },
+              { name: 'Beta', y: 'b' },
+            ],
+            height: 220,
+            title: 'Grouped Bar Null Gap',
+          },
+        },
+        {
+          id: 'edge-null-combo',
+          type: 'combo',
+          tier1: true,
+          title: 'Combo y:null + connectNulls:false',
+          props: {
+            data: [
+              { x: 'Jan', bar: 100, line: 20 },
+              { x: 'Feb', bar: null, line: null },
+              { x: 'Mar', bar: 140, line: 34 },
+              { x: 'Apr', bar: 120, line: 28 },
+            ],
+            x: 'x',
+            series: [
+              { name: 'Volume', y: 'bar', type: 'bar' },
+              { name: 'Rate', y: 'line', type: 'line', axis: 'right' },
+            ],
+            yAxisRight: { label: 'Rate' },
+            connectNulls: false,
+            height: 220,
+            title: 'Combo Null Gap',
+          },
+        },
+        {
+          id: 'edge-null-bubble',
+          type: 'bubble',
+          title: 'Bubble y:null gap',
+          props: {
+            data: [
+              { x: 'A', y: 20, r: 10, g: 'S1' },
+              { x: 'B', y: null, r: 14, g: 'S1' },
+              { x: 'C', y: 40, r: 18, g: 'S2' },
+            ],
+            x: 'x',
+            y: 'y',
+            r: 'r',
+            color: 'g',
+            height: 220,
+            title: 'Bubble Null Gap',
+          },
+        },
+        {
+          id: 'edge-40char-waterfall',
+          type: 'waterfall',
+          title: '40-Char Waterfall Labels',
+          props: {
+            data: [
+              { label: 'Opening Enterprise Annual Recurring Base', value: 240 },
+              { label: 'New Strategic Customer Contract Additions', value: 95 },
+              { label: 'Voluntary Mid-Market Account Contraction', value: -42 },
+              { label: 'Closing Enterprise Annual Recurring Base', value: 293, total: true },
+            ],
+            label: 'label',
+            value: 'value',
+            dataLabels: true,
+            height: 240,
+            title: '40-Char Waterfall',
+          },
+        },
+        {
+          id: 'edge-visible-table',
+          type: 'bar',
+          title: 'Visible Data Table',
+          props: {
+            data: barData,
+            x: 'quarter',
+            y: 'revenue',
+            dataTable: 'visible',
+            height: 200,
+            title: 'Bar + Visible Table',
+          },
+        },
+        {
+          id: 'edge-canvas-3k',
+          type: 'line',
+          useComposable: true,
+          title: 'Canvas Auto 3k Points (useChart)',
+          props: {
+            data: data3k,
+            x: 'x',
+            y: 'y',
+            renderer: 'auto',
+            height: 220,
+            title: 'Canvas 3k Line',
+          },
+        },
+      ];
+
+      const App = defineComponent({
+        name: 'StressWorkbenchApp',
+        setup() {
+          const visibleCramped = computed(() =>
+            crampedCards.filter((c) => includeType(c.type, c.tier1)),
+          );
+          const visibleDash = computed(() =>
+            preset === 'tier1'
+              ? []
+              : dashboardCards.value.filter((c) => includeType(c.type, false)),
+          );
+          const visibleThemes = computed(() =>
+            preset === 'tier1' ? [] : themeCards.filter((c) => includeType(c.type, false)),
+          );
+          const visibleEdge = computed(() =>
+            edgeCards.filter((c) => includeType(c.type, c.tier1)),
+          );
+
+          return () => {
+            const sections = [];
+
+            if (includeSection('cramped') && visibleCramped.value.length > 0) {
+              sections.push(
+                h('section', { class: 'section-block', 'data-section': 'cramped' }, [
+                  h('h2', { class: 'section-title' }, '1. Cramped & Torture Matrix'),
+                  h(
+                    'div',
+                    { class: 'cramped-grid' },
+                    visibleCramped.value.map((c) =>
+                      h(
+                        'article',
+                        {
+                          key: c.id,
+                          class: 'stress-card',
+                          'data-testid': c.id,
+                          'data-chart-type': c.type,
+                        },
+                        [
+                          h('div', { class: 'card-head' }, c.title),
+                          h('div', { class: 'card-box', style: c.boxStyle }, [
+                            h(ChartRender, {
+                              chartType: c.type,
+                              propsObj: c.props,
+                              testId: c.id,
+                            }),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ),
+                ]),
+              );
+            }
+
+            if (includeSection('dashboard') && visibleDash.value.length > 0) {
+              sections.push(
+                h('section', { class: 'section-block', 'data-section': 'dashboard' }, [
+                  h('h2', { class: 'section-title' }, '2. Dense 20-Chart Reactive Dashboard'),
+                  h(
+                    'div',
+                    {
+                      class: `dash-grid cols-${dashState.cols}`,
+                      'data-testid': 'dashboard-grid',
+                    },
+                    visibleDash.value.map((c) =>
+                      h(
+                        'article',
+                        {
+                          key: c.id,
+                          class: 'stress-card',
+                          'data-testid': c.id,
+                          'data-chart-type': c.type,
+                        },
+                        [
+                          h('div', { class: 'card-head' }, c.title),
+                          h('div', { class: 'card-box' }, [
+                            h(ChartRender, {
+                              chartType: c.type,
+                              propsObj: c.props,
+                              testId: c.id,
+                            }),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ),
+                ]),
+              );
+            }
+
+            if (includeSection('themes') && visibleThemes.value.length > 0) {
+              sections.push(
+                h('section', { class: 'section-block', 'data-section': 'themes' }, [
+                  h('h2', { class: 'section-title' }, '3. Scoped Themes, Colorblind Palette & RTL'),
+                  h(
+                    'div',
+                    { class: 'theme-grid' },
+                    visibleThemes.value.map((c) =>
+                      h(
+                        'article',
+                        {
+                          key: c.id,
+                          class: 'theme-panel',
+                          'data-testid': c.id,
+                          'data-chart-type': c.type,
+                          ...(c.scopeTheme ? { 'data-theme': c.scopeTheme } : {}),
+                        },
+                        [
+                          h('div', { class: 'card-head' }, c.title),
+                          h('div', { class: 'card-box' }, [
+                            h(ChartRender, {
+                              chartType: c.type,
+                              propsObj: c.props,
+                              testId: c.id,
+                            }),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ),
+                ]),
+              );
+            }
+
+            if (includeSection('edge') && visibleEdge.value.length > 0) {
+              sections.push(
+                h('section', { class: 'section-block', 'data-section': 'edge' }, [
+                  h('h2', { class: 'section-title' }, '4. Edge Cases, Null Gaps & Canvas Auto'),
+                  h(
+                    'div',
+                    { class: 'edge-grid' },
+                    visibleEdge.value.map((c) =>
+                      h(
+                        'article',
+                        {
+                          key: c.id,
+                          class: 'stress-card',
+                          'data-testid': c.id,
+                          'data-chart-type': c.type,
+                          ...(c.expectedEmpty ? { 'data-expected-empty': 'true' } : {}),
+                        },
+                        [
+                          h('div', { class: 'card-head' }, c.title),
+                          h('div', { class: 'card-box' }, [
+                            h(ChartRender, {
+                              chartType: c.type,
+                              propsObj: c.props,
+                              testId: c.id,
+                              useComposable: Boolean(c.useComposable),
+                            }),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ),
+                ]),
+              );
+            }
+
+            return h('main', null, sections);
+          };
+        },
+      });
+
+      const app = createApp(App);
+      app.mount('#app');
+
+      async function settle() {
+        await nextTick();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await new Promise((r) => setTimeout(r, 120));
+      }
+
+      async function auditToSVG(filterTypes = null) {
+        const typeSet = filterTypes && filterTypes.length ? new Set(filterTypes) : null;
+        const targets = crampedCards.filter((c) => c.id.startsWith('cramped-') && (!typeSet || typeSet.has(c.type)));
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:240px;';
+        document.body.appendChild(host);
+        const failures = [];
+        try {
+          for (const item of targets) {
+            const box = document.createElement('div');
+            box.style.width = '280px';
+            box.style.height = '200px';
+            host.appendChild(box);
+            const inst = createChart(item.type, { ...item.props, target: box, width: 280, height: 200 });
+            const svgStr = inst.toSVG();
+            if (!svgStr.startsWith('<svg') || !svgStr.includes('xmlns=')) {
+              failures.push({ type: item.type, reason: 'invalid svg envelope' });
+            } else if (svgStr.includes('vd-chart-focus-ring')) {
+              failures.push({ type: item.type, reason: 'leaked focus ring' });
+            } else if (/\b(?:NaN|Infinity|-Infinity|undefined)\b/.test(svgStr)) {
+              failures.push({ type: item.type, reason: 'NaN/Infinity/undefined in toSVG' });
+            }
+            inst.destroy();
+          }
+          // Verify Canvas-mode toSVG embeds <image> and strips focus ring
+          if (!typeSet || typeSet.has('line')) {
+            const cInst = window.__vdInstances?.['edge-canvas-3k'];
+            if (cInst) {
+              const svgStr = cInst.toSVG();
+              if (!svgStr.includes('vd-chart-canvas-export') || svgStr.includes('vd-chart-focus-ring')) {
+                failures.push({ type: 'line(canvas)', reason: 'canvas export missing image or leaked focus ring' });
+              }
+            }
+          }
+        } finally {
+          host.remove();
+        }
+        return { checked: targets.length, failures };
+      }
+
+      window.__workbench = {
+        async setTheme(theme) {
+          document.documentElement.setAttribute('data-theme', theme);
+          await settle();
+        },
+        async setDashboard(patch) {
+          if (patch.labelMode !== undefined) dashState.labelMode = patch.labelMode;
+          if (patch.dataLabels !== undefined) dashState.dataLabels = Boolean(patch.dataLabels);
+          if (patch.cols !== undefined) dashState.cols = patch.cols;
+          await settle();
+        },
+        getCardIds() {
+          return Array.from(document.querySelectorAll('[data-testid]')).map((el) =>
+            el.getAttribute('data-testid'),
+          );
+        },
+        auditPage(opts) {
+          return auditPageVisualInvariants(opts);
+        },
+        getHoverTarget: getHoverTargetForCard,
+        inspectTooltip: inspectActiveTooltip,
+        auditToSVG,
+        settle,
+      };
+
+      await settle();
+      window.__ready = true;
+    </script>
+  </body>
+</html>

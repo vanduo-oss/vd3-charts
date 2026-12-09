@@ -2,125 +2,76 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
-## 2.0.2 — 2026-12-07
+## 2.0.1 — 2026-12-09
 
-Patch release fixing the four regressions (REG-01..REG-04) and the residual
-defects that the independent stress audit of 2.0.1 (v2.0.1) found. No API
-changes; rendering is unchanged for inputs that did not exhibit a defect.
-Regression coverage: `tests/charts/v2-regression-fixes.spec.ts`.
-
-### Fixed
-
-- **REG-01 — adaptive margins no longer oscillate on re-render.**
-  `ChartInstance.render()` now resets `layoutExtra` and recomputes the extras
-  against the new `instance.baseMargin` (the configured margin without extras),
-  with up to 3 bounded layout passes so simultaneous left/right + top/bottom
-  growth converges. Theme toggles, `update()`, resize, legend clicks and
-  `resetZoom()` now keep the same grown margins as the first render (previously
-  every even re-render collapsed `plot.top`/`plot.left` back to the base and
-  legend/ticks collided with marks or clipped).
-- **REG-02 — `y: null` is a gap, never zero.** Grouped multi-bar, combo
-  (bars and line points) and multi-series bubble now guard
-  `isFiniteNumber(row.y)` before calling the y scale (`yScale(null)` evaluated
-  to `yScale(0)` because `Number(null) === 0`), and combo line paths map nulls
-  to null points so `connectNulls: false` splits the line instead of plunging
-  it to the zero baseline.
-- **REG-03 — rotated X ticks never shoot into the plot.** All `-35°` rotated
-  ticks (including the first) use `text-anchor="end"`, which extends
-  down-and-left away from the plot; `computeLayoutExtra` additionally grows the
-  left margin by the first tick's `cos(35°) * width` leftward projection.
-  Rotated ticks are also thinned to >= 22 px spacing (22·sin35° ≈ 12.6 px
-  perpendicular baseline distance) so 11 px labels no longer graze.
-- **REG-04 — donut/pie `legend.toggle` is two-way.** Slice colors and legend
-  items are built from ALL rows (not just visible ones), so toggling a slice
-  off no longer deletes its legend item or shifts the remaining slices'
-  colors; hiding every slice renders the "No data" empty state while the full
-  legend stays rendered so items can be toggled back on.
-- **LIB-03 residual** — data labels drawn above the plot top (tall bars /
-  peak points) now grow the top margin when they horizontally overlap the
-  title band or a top-legend row.
-- **LIB-05 residual** — the visible title is ellipsis-truncated to
-  `width - margin.left`, so a grown left margin can no longer push it off the
-  right edge (the full title stays in `<title>`/aria); the top-legend
-  side-by-side fit check uses the truncated width.
-- **LIB-06 residual** — funnel stage labels move outside the trapezoid only
-  when the outside room fits more characters than the inside; wide top stages
-  on narrow plots now stay inside and truncate to the usable width instead of
-  collapsing to `"O…"`.
-- **LIB-07 residual** — an over-long donut center label is truncated to the
-  hole width even at the 9 px font floor (it used to cross the ring), and a
-  single top-legend item wider than the plot is truncated instead of clipping.
-- **LIB-08 residual** — the gauge bottom label baseline now clears the needle
-  hub circle (`cy + max(14, …)` instead of `cy + min(14, max(8, …))`).
-- **LIB-12 residual** — the default y tick count shrinks on very short plots
-  (< 100 px plot height) so 6–7 ticks no longer graze vertically on 130–180 px
-  banners; normal-size charts keep the 1.x default of 5, an explicit
-  `yTickCount` always wins.
-- **LIB-15 residual** — `direction: 'rtl'` now also reverses categorical
-  order on line/area/scatter/bubble (point/band x domain), histogram bins,
-  boxplot categories and candlestick categories (bar, multi-bar, waterfall,
-  combo and heatmap already did).
-- **LIB-18 residual** — `isDateLike` word positions are restricted to real
-  month names and every pattern match is additionally gated on a finite
-  `Date.parse`, so `"Cohort 2024"`, `"Wave 1 2024"`, `"Plan 2024"` and
-  `"2024-99-99"` stay categorical instead of corrupting into time axes or
-  collapsing onto a single tick.
-
-## 2.0.1 — 2026-12-07
-
-Patch release fixing the library defects found by the 2026-12-07 stress-test &
-visual audit (8-page, 115-mount workbench; findings triple-checked against
-`src/`). No API changes; rendering is unchanged for inputs that did not exhibit
-a defect. Full change record: `openspec/changes/2026-12-07-stress-audit-fixes-v201/`.
+Patch release fixing the library defects and visual-stress edge cases found
+across the 8-page stress-test workbench (`tests/charts/v2-stress-fixes.spec.ts`
+and `tests/charts/v2-regression-fixes.spec.ts`), plus expanded 2-tier visual and
+geometric Playwright QA gates. No API changes; rendering is unchanged for inputs
+that did not exhibit a defect. Full change record:
+`openspec/changes/2026-12-07-stress-audit-fixes-v201/`.
 
 ### Fixed
 
 - **Data correctness** — multi-series null gaps no longer corrupt the
-  categorical X order or draw backwards-looping lines, and `connectNulls:
-  false` now splits multi-series paths at gaps (LIB-01); ordinal labels like
-  `"Day 1"` / `"Sprint 3"` are no longer auto-detected as year-2001 dates —
-  `isDateLike` accepts only strict date formats (LIB-18); the default number
-  formatter no longer rounds non-zero sub-milli values to `"0"` (LIB-09).
-- **Scales & axes** — `ticks()` no longer emits phantom ticks beyond the
-  domain (they rendered above the plot and clipped the SVG top, LIB-14);
-  X-tick labels auto-fit via thinning, ellipsis truncation, or `-35°`
-  rotation with a grown bottom margin, and edge labels switch anchors instead
-  of clipping (LIB-04, heatmap included); the left/right margins grow to fit
-  wide Y tick labels and the rotated axis label (LIB-05); a right legend no
-  longer collides with the right y axis (LIB-15); `stack: 'percent'` formats
-  y ticks as `0%..100%` unless `yFormat` is set (LIB-15); RTL mirrors
-  categorical order right-to-left (LIB-15).
-- **Palette** — an explicit `palette` (`'colorblind'` or a custom array) now
-  wins over CSS `--vd-chart-N` tokens even when the package stylesheet is
-  imported, custom arrays keep their full length (> 8 no longer truncates),
-  and theme-change re-renders keep the palette (LIB-02). Without a `palette`
-  option the CSS token cascade is unchanged.
-- **Chrome layout** — chart `title` and top legend no longer overlap: the
-  legend shares the title row only when both fit, otherwise starts below it,
-  and wrapped rows grow the top margin instead of bleeding into the plot
-  (LIB-03; also keeps narrow donut/pie top legends off the slices, LIB-07).
-- **Marks** — negative bar labels render below negative bars in all three bar
-  paths (LIB-10); funnel labels use a contrasting fill inside the stage or
-  move outside with truncation on narrow stages — never invisible 1:1 text
-  (LIB-06); pie/donut slice labels adapt to slice luminance (LIB-13); donut
-  `centerLabel`/`centerSubLabel` scale to the hole (LIB-07); `legend.toggle`
-  now hides donut/pie slices and radar series (LIB-07/LIB-11); gauge arcs are
-  filled ring sectors (no more double-stroke) with radius-scaled value text
-  (LIB-08); radar uses symmetric polar margins, angle-aware label anchors and
-  truncation (LIB-11).
-- **Plugin parity** — `bubble` supports `series` / `color` / `legend` and keeps
-  categorical x labels in tooltips/aria (LIB-16); `histogram`, `waterfall` and
-  `combo` honor `dataLabels` (LIB-16); heatmap `colorScale` accepts
-  `rgb()/rgba()` and 3-digit hex (LIB-15).
+  categorical X order or draw backwards-looping lines, `connectNulls: false`
+  splits multi-series paths at gaps, and grouped multi-bar, combo (bars and
+  line points), and multi-series bubble guard `isFiniteNumber(row.y)` so
+  `y: null` is always a gap and never coerced to zero (`yScale(0)`); ordinal
+  labels like `"Day 1"`, `"Cohort 2024"`, `"Wave 1 2024"`, `"Plan 2024"`, and
+  `"2024-99-99"` stay categorical instead of corrupting into time axes
+  (`isDateLike` restricts word positions to real month names and gates every
+  match on a finite `Date.parse`); the default number formatter preserves
+  significant digits on sub-milli values instead of rounding to `"0"`.
+- **Scales, axes & RTL** — `ticks()` uses a two-sided float epsilon and never
+  emits phantom ticks beyond the domain; crowded X-tick labels auto-fit via
+  thinning, ellipsis truncation, or `-90°` vertical rotation (`text-anchor="end"`
+  on a `>= 22 px` grid so rotated ticks extend down-and-left away from the plot
+  and never intrude or overlap, shared with heatmap), with edge anchors adjusted
+  instead of clipping; left/right margins grow dynamically for wide Y tick
+  labels, rotated Y-axis labels, and the first rotated X tick's leftward extent;
+  short plots (`< 150 px` plot height) scale down default Y tick density; a
+  right legend anchors past the right-axis gutter; `stack: 'percent'` formats Y
+  ticks as `0%..100%` unless `yFormat` is set; `direction: 'rtl'` mirrors
+  categorical order across all categorical chart types (including line, area,
+  scatter, bubble, histogram bins, boxplot, and candlestick).
+- **Palette & theming** — an explicit `palette` (`'colorblind'` or a custom
+  array of any length) wins over CSS `--vd-chart-N` tokens even when the
+  package stylesheet is imported, custom arrays keep their full length (`> 8`),
+  and the theme observer forwards `palette` while also watching `data-theme`
+  (and related attributes) on ancestor elements. Without a `palette` option the
+  CSS token cascade is unchanged.
+- **Chrome layout & re-render stability** — `ChartInstance.render()` resets
+  `layoutExtra` and recomputes adaptive extras against `instance.baseMargin`
+  across up to 3 bounded passes so theme toggles, `update()`, resize, legend
+  clicks, and `resetZoom()` preserve grown margins without oscillating; chart
+  `title` ellipsis-truncates to `width - margin.left` and shares the top row
+  with a top legend only when both fit (otherwise the legend wraps below and
+  grows `margin.top`); data labels poking above the plot top grow `margin.top`
+  when colliding with chrome; `pruneOverlappingDataLabels` deterministically
+  hides clashing value labels (`hideOverlap`-style) after the final layout pass.
+- **Marks & legend toggle** — negative bar labels render below negative bars
+  in all three bar paths; funnel stage labels use a contrasting fill inside the
+  stage or move outside only when outside room fits more characters (preventing
+  invisible 1:1 text or `"O…"` truncation on wide top stages); pie/donut slice
+  labels adapt to slice luminance; donut `centerLabel`/`centerSubLabel` scale to
+  the hole and truncate at the 9 px floor; donut/pie `legend.toggle` is two-way
+  (colors and legend items stay keyed on all rows, hiding all slices renders
+  `"No data"` while keeping the full legend interactive, also radar series);
+  gauge arcs render as filled ring sectors with radius-scaled value text and a
+  hub-clearing bottom label; radar uses symmetric polar margins, angle-aware
+  label anchors, and truncation.
+- **Plugin parity** — `bubble` supports `series` / `color` / `legend` and
+  keeps categorical X labels in tooltips/aria; `histogram`, `waterfall`, and
+  `combo` honor `dataLabels`; heatmap `colorScale` accepts `rgb()/rgba()` and
+  3-digit hex.
 - **Canvas & export** — canvas marks are clipped to the plot (zoom-safe) and
   hit-testing respects both plot axes; `toSVG()` / `toPNG()` embed the canvas
-  layer as an image and strip the focus ring, so canvas-mode exports contain
-  the marks (LIB-17).
-- **Sizing & theming** — explicit `width` / `height` are used as-is (the
-  160/140 px floors apply only to measured sizes) and an explicit height sets
-  the container `min-height` so the CSS `220px` floor can't inflate short
-  banners (LIB-12); the theme observer now also reacts to `data-theme` toggles
-  on ancestor elements (LIB-15).
+  layer as an `<image>` and strip `.vd-chart-focus-ring`, so canvas-mode
+  exports contain the marks.
+- **Sizing** — explicit `width` / `height` are used as-is (the 160/140 px floors
+  apply only to measured sizes) and an explicit height sets the container
+  `min-height` so the CSS `220px` floor can't inflate short banners.
 
 ### Changed
 
@@ -130,6 +81,10 @@ a defect. Full change record: `openspec/changes/2026-12-07-stress-audit-fixes-v2
   `vd-chart-legend-top/-right`); all geometry of the pinned 1.x cases is
   unchanged. Regenerate with `REGEN_GOLDEN=1 pnpm exec vitest run
   tests/charts/dom-stability.spec.ts`.
+- Expanded QA gates with a 2-tier visual/geometric stress audit (`ci:check` for
+  fast Tier 1 GitHub CI, `test:stress` / `test:stress:full` and `release:check`
+  for full multi-viewport light/dark Vue 3 matrix, on-mark contrast, tooltip
+  bounds/contrast, and `toSVG()` verification).
 
 ## 2.0.0 — 2026-12-06
 

@@ -34,11 +34,15 @@ tests alongside each, then docs/skills, then full QA gates, then local commit.
   e2e visual invariants (no phantom tick above plot.top, no title/legend
   overlap, canvas toPNG non-blank); type tests for bubble series + plugin
   dataLabels props
-- [x] 10. Docs/skills: SKILL.md per-plugin prop table + palette precedence note;
-  README palette note; CHANGELOG 2.0.1 section; version bump 2.0.1 in
-  package.json + `VD_CHARTS_VERSION`; `pnpm run test:skills` green
-- [x] 11. QA gates: `pnpm run release:check` fully green (audit, lint,
-  format:check, stylelint, vitest, build, check-size, test:skills, test:types,
-  test:e2e, `openspec validate --all --strict`, pack-smoke)
-- [x] 12. `openspec validate` the change; local commit on `dev-v201` (no push,
-  no merge to main)
+- [x] 10. Docs/skills: SKILL.md per-plugin prop table + palette precedence +
+  `-90°` layout behavior; README palette note; CHANGELOG 2.0.1 section; version
+  consolidated at 2.0.1 in package.json + `VD_CHARTS_VERSION`;
+  `pnpm run test:skills` green
+- [x] 11. 2-tier visual/geometric stress QA gates: shared browser invariant
+  engine (`tests/e2e/fixtures/visual-audit.js`), self-contained Vue 3 stress
+  workbench (`tests/e2e/fixtures/stress-workbench.html`), Tier 1 crucial-core
+  CI checks (`ci:check` + hardened `tests/e2e/stress-fixes.spec.ts`), Tier 2
+  sliceable & full local stress runner (`scripts/stress-audit.mjs` via
+  `test:stress` / `test:stress:full`), and `release:check` integration
+- [x] 12. `openspec validate --all --strict` green; local commit on `dev-v201`
+  (no push, no merge to main)

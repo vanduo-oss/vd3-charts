@@ -104,7 +104,7 @@ export {
   setNumberFormatter,
 } from './format.js';
 
-export const VD_CHARTS_VERSION = '2.0.2';
+export const VD_CHARTS_VERSION = '2.0.1';
 
 /** Default mark count above which `renderer: 'auto'` switches to canvas. */
 export const DEFAULT_AUTO_THRESHOLD = 2000;
