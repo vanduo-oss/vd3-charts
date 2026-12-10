@@ -618,12 +618,18 @@ export function computeLayoutExtra(instance) {
   // top chrome band and legend rows — but only when they actually overlap a
   // chrome element horizontally, so a peak label in the middle of a wide chart
   // doesn't grow the top margin.
+  // Pokes are measured against the BASE plot top (margin.top), not the current
+  // plot.top: growing the top margin shifts labels down together with the plot,
+  // so a current-plot measurement would flip the clash decision on every pass
+  // and oscillate. Base-relative values are invariant, so the extra converges
+  // in one pass and stays stable across re-renders and theme toggles.
+  const topDelta = Math.max(0, (plot.top || 0) - (margin.top || 0));
   const labelSpans = [];
   let maxPoke = 0;
   target.querySelectorAll('.vd-chart-data-label').forEach((el) => {
-    const y = Number(el.getAttribute('y')) || 0;
+    const y = (Number(el.getAttribute('y')) || 0) - topDelta;
     const boxTop = y - 10;
-    if (boxTop < plot.top) maxPoke = Math.max(maxPoke, plot.top - boxTop);
+    if (boxTop < margin.top) maxPoke = Math.max(maxPoke, margin.top - boxTop);
     const x = Number(el.getAttribute('x')) || 0;
     const w = String(el.textContent ?? '').length * CHAR_W_LABEL;
     const anchor = el.getAttribute('text-anchor') || 'middle';
@@ -635,7 +641,11 @@ export function computeLayoutExtra(instance) {
     const chromeSpans = [];
     const titleText = instance.displayTitle || options.title;
     if (titleText) {
-      chromeSpans.push([margin.left, margin.left + String(titleText).length * CHAR_W_TITLE]);
+      // 1.25 safety factor: real glyph widths can exceed the 8 px/char
+      // estimate (wide fallbacks such as DejaVu Sans run ~9.2 px/char at
+      // 14 px semibold), and an underestimated title span let data labels
+      // overlap the title on Linux runners while passing on macOS.
+      chromeSpans.push([margin.left, margin.left + String(titleText).length * CHAR_W_TITLE * 1.25]);
     }
     target.querySelectorAll('.vd-chart-legend-top text').forEach((el) => {
       const tx = Number(el.getAttribute('x')) || 0;
@@ -644,7 +654,7 @@ export function computeLayoutExtra(instance) {
     const collides = labelSpans.some(
       ([l, r, boxTop]) => boxTop < chromeBottom && chromeSpans.some(([cl, cr]) => l < cr && r > cl),
     );
-    if (collides) reqTop = Math.max(reqTop, chromeBottom + maxPoke);
+    if (collides) reqTop = Math.max(reqTop, chromeBottom + maxPoke + 2);
   }
   extra.top = Math.max(extra.top, reqTop - margin.top);
 
