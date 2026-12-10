@@ -287,7 +287,12 @@ function removeFocusRing(instance) {
 function withinPlot(instance, hit) {
   const plot = instance.plot;
   if (!plot) return true;
-  return hit.px >= plot.left - CANVAS_HIT_RADIUS && hit.px <= plot.right + CANVAS_HIT_RADIUS;
+  return (
+    hit.px >= plot.left - CANVAS_HIT_RADIUS &&
+    hit.px <= plot.right + CANVAS_HIT_RADIUS &&
+    hit.py >= plot.top - CANVAS_HIT_RADIUS &&
+    hit.py <= plot.bottom + CANVAS_HIT_RADIUS
+  );
 }
 
 /** Attach pointer + keyboard interaction on the svg, routed through hitTest. */
@@ -396,7 +401,10 @@ export const canvasRenderer = {
       ctx.clearRect(0, 0, size.width, size.height);
       const plot = instance.plot;
       for (const descriptor of instance.__markDescriptors || []) {
-        if (descriptor.attrs?.['clip-path'] && plot) {
+        // Clip to the plot rect for any mark whose SVG group carries a
+        // clip-path (cartesian marks) — the group-level attribute never
+        // reached the descriptor before, leaving zoomed marks unclipped.
+        if ((descriptor.clipped || descriptor.attrs?.['clip-path']) && plot) {
           ctx.save();
           ctx.beginPath();
           ctx.rect(
@@ -438,7 +446,10 @@ export const canvasRenderer = {
       px = (x - rect.left) * scaleX;
       py = (y - rect.top) * scaleY;
     }
-    return nearestHit(index, px, py);
+    const hit = nearestHit(index, px, py);
+    // Ignore hits outside the plot on BOTH axes (zoom-safe, y included).
+    if (hit && !withinPlot(instance, hit)) return null;
+    return hit;
   },
 
   destroy(instance) {

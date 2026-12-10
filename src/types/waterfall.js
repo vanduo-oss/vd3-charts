@@ -19,8 +19,10 @@ import { scaleBand } from '../scales.js';
 import {
   buildYScales,
   createSvgShell,
+  dataLabelConfig,
   drawAnnotations,
   drawCartesianAxes,
+  drawDataLabel,
   renderEmpty,
 } from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
@@ -65,7 +67,9 @@ function renderWaterfall(instance) {
     }
     return { ...row, from, to };
   });
-  const categories = unique(spans.map((r) => String(r.label)));
+  const categories = shell.rtl
+    ? unique(spans.map((r) => String(r.label))).reverse()
+    : unique(spans.map((r) => String(r.label)));
   const xScale = scaleBand({ domain: categories, range: [plot.left, plot.right], padding: 0.25 });
   const yScales = buildYScales(
     instance,
@@ -96,6 +100,7 @@ function renderWaterfall(instance) {
 
   const group = marksGroup(svg, 'vd-chart-waterfall', 'waterfall bars');
   const barWidth = xScale.bandwidth();
+  const dataLabels = dataLabelConfig(options);
   let prevEdge = null;
   let prevX = null;
   spans.forEach((span) => {
@@ -146,6 +151,18 @@ function renderWaterfall(instance) {
       `${String(span.label)}: ${fmt.number(span.value)}`,
       typeof options.onBarClick === 'function' ? options.onBarClick : null,
     );
+    if (dataLabels) {
+      drawDataLabel(
+        svg,
+        x + barWidth / 2,
+        span.value < 0 ? rectY + rectHeight + 12 : rectY - 4,
+        span.value,
+        dataLabels,
+        theme,
+        'middle',
+        fmt,
+      );
+    }
   });
 
   finishChart(instance, svg, group, {

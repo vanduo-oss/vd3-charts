@@ -18,8 +18,10 @@ import {
   buildSeriesList,
   buildYScales,
   createSvgShell,
+  dataLabelConfig,
   drawAnnotations,
   drawCartesianAxes,
+  drawDataLabel,
   renderCartesianLegend,
   renderEmpty,
   seriesColor,
@@ -47,7 +49,9 @@ function renderCombo(instance) {
     s.kind = s.type === 'line' ? 'line' : 'bar';
   });
 
-  const categories = unique(allRows.map((r) => String(r.x)));
+  const categories = shell.rtl
+    ? unique(allRows.map((r) => String(r.x))).reverse()
+    : unique(allRows.map((r) => String(r.x)));
   const xScale = scaleBand({ domain: categories, range: [plot.left, plot.right], padding: 0.25 });
 
   const byAxis = { left: [], right: [] };
@@ -95,12 +99,15 @@ function renderCombo(instance) {
           padding: 0.1,
         })
       : null;
+  const dataLabels = dataLabelConfig(options);
   barSeries.forEach((series) => {
     const yInfo = yInfoForSeries(yScales, series.axis);
     const yScale = yInfo.scale;
     const baseline = yScale(Math.min(Math.max(0, yInfo.domain[0]), yInfo.domain[1]));
     const fill = seriesColor(series, theme);
     series.rows.forEach((row) => {
+      // Null y is a gap, not zero (yScale(null) === yScale(0) — REG-02).
+      if (!isFiniteNumber(row.y)) return;
       const groupX = xScale(String(row.x)) + (innerScale ? innerScale(series.name) : 0);
       const width = innerScale ? innerScale.bandwidth() : xScale.bandwidth() * 0.7;
       const x = innerScale ? groupX : groupX + (xScale.bandwidth() - width) / 2;
@@ -135,6 +142,20 @@ function renderCombo(instance) {
         `${series.name} — ${String(row.x)}: ${fmt.number(row.y)}`,
         typeof options.onBarClick === 'function' ? options.onBarClick : null,
       );
+      if (dataLabels) {
+        const rectTop = Math.min(y, baseline);
+        const rectH = Math.max(1, Math.abs(baseline - y));
+        drawDataLabel(
+          svg,
+          x + width / 2,
+          row.y < 0 ? rectTop + rectH + 12 : rectTop - 4,
+          row.y,
+          dataLabels,
+          theme,
+          'middle',
+          fmt,
+        );
+      }
     });
   });
 
@@ -151,14 +172,21 @@ function renderCombo(instance) {
         xValue: row.x,
         yValue: row.y,
         x: xScale(String(row.x)) + xScale.bandwidth() / 2,
-        y: yScale(row.y),
+        // Map non-finite y to a null POINT (not yScale(null) === yScale(0)):
+        // linePath splits the path at nulls when connectNulls is false and
+        // bridges them otherwise, instead of plunging the line to zero.
+        y: isFiniteNumber(row.y) ? yScale(row.y) : null,
       }))
-      .filter((p) => isFiniteNumber(p.x) && isFiniteNumber(p.y));
+      .filter((p) => isFiniteNumber(p.x));
     append(
       group,
       svgEl('path', {
         class: 'vd-chart-line-path vd-chart-combo-line',
-        d: linePath(points, typeof options.curve === 'string' ? options.curve : 'linear'),
+        d: linePath(
+          points,
+          typeof options.curve === 'string' ? options.curve : 'linear',
+          options.connectNulls !== false,
+        ),
         fill: 'none',
         stroke,
         'stroke-width': options.strokeWidth || 2,
@@ -168,6 +196,7 @@ function renderCombo(instance) {
       }),
     );
     points.forEach((point) => {
+      if (!isFiniteNumber(point.y)) return;
       const circle = svgEl('circle', {
         class: 'vd-chart-point vd-chart-combo-point',
         cx: point.x,
@@ -196,6 +225,18 @@ function renderCombo(instance) {
         `${series.name} — ${String(point.xValue)}: ${fmt.number(point.yValue)}`,
         typeof options.onPointClick === 'function' ? options.onPointClick : null,
       );
+      if (dataLabels) {
+        drawDataLabel(
+          svg,
+          point.x,
+          point.y - (options.pointRadius || 3.5) - 4,
+          point.yValue,
+          dataLabels,
+          theme,
+          'middle',
+          fmt,
+        );
+      }
     });
   });
 

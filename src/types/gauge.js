@@ -38,16 +38,16 @@ function renderGauge(instance) {
 
   const group = marksGroup(svg, 'vd-chart-gauge', 'gauge');
 
-  // Track (background arc).
+  // Track (background arc) — a FILLED annular sector. Stroking the closed
+  // ring path by the full ring thickness double-stroked both edges and
+  // bloated the arc; filling it renders a clean ring segment.
   append(
     group,
     svgEl('path', {
       class: 'vd-chart-gauge-track',
       d: arcPath(cx, cy, radius, innerRadius, startAngle, endAngle),
-      fill: 'none',
-      stroke: theme.gridColor,
-      'stroke-width': radius - innerRadius,
-      'stroke-linecap': 'round',
+      fill: theme.gridColor,
+      stroke: 'none',
       'aria-hidden': 'true',
     }),
   );
@@ -76,14 +76,12 @@ function renderGauge(instance) {
     );
   });
 
-  // Value arc — the interactive mark.
+  // Value arc — the interactive mark (filled annular sector, same as track).
   const arc = svgEl('path', {
     class: 'vd-chart-gauge-arc',
     d: arcPath(cx, cy, radius, innerRadius, startAngle, valueEnd),
-    fill: 'none',
-    stroke: options.color || theme.colors[0],
-    'stroke-width': radius - innerRadius,
-    'stroke-linecap': 'round',
+    fill: options.color || theme.colors[0],
+    stroke: 'none',
     'aria-roledescription': 'gauge value',
     'aria-label': `${options.label || 'Value'}: ${fmt.number(value)} / ${fmt.number(max)}`,
   });
@@ -126,16 +124,19 @@ function renderGauge(instance) {
     }),
   );
 
-  // Center value label.
+  // Center value label — font size and offsets scale with the radius so
+  // compact gauges don't overlap the arc/hub.
+  const valueFs = Math.max(11, Math.min(20, radius * 0.3));
+  const valueY = cy - Math.max(6, radius * 0.22);
   append(
     svg,
     setText(
       svgEl('text', {
         class: 'vd-chart-gauge-value',
         x: cx,
-        y: cy - 14,
+        y: valueY,
         fill: theme.textColor,
-        'font-size': 20,
+        'font-size': valueFs,
         'font-weight': 700,
         'text-anchor': 'middle',
         'aria-hidden': 'true',
@@ -144,13 +145,16 @@ function renderGauge(instance) {
     ),
   );
   if (options.label) {
+    // Keep the label baseline clear of the hub circle (r = 4 at cy): an 11 px
+    // label's ascender reaches ~8 px above its baseline, so the baseline must
+    // sit at least cy + 4 + 8 + 2 = cy + 14 below the hub center.
     append(
       svg,
       setText(
         svgEl('text', {
           class: 'vd-chart-gauge-label',
           x: cx,
-          y: cy + 12,
+          y: cy + Math.min(18, Math.max(14, radius * 0.2 + 6)),
           fill: theme.mutedTextColor,
           'font-size': 11,
           'text-anchor': 'middle',

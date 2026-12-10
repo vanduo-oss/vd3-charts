@@ -2,6 +2,90 @@
 
 All notable changes to `@vanduo-oss/vd3-charts` are documented here.
 
+## 2.0.1 — 2026-12-09
+
+Patch release fixing the library defects and visual-stress edge cases found
+across the 8-page stress-test workbench (`tests/charts/v2-stress-fixes.spec.ts`
+and `tests/charts/v2-regression-fixes.spec.ts`), plus expanded 2-tier visual and
+geometric Playwright QA gates. No API changes; rendering is unchanged for inputs
+that did not exhibit a defect. Full change record:
+`openspec/changes/2026-12-07-stress-audit-fixes-v201/`.
+
+### Fixed
+
+- **Data correctness** — multi-series null gaps no longer corrupt the
+  categorical X order or draw backwards-looping lines, `connectNulls: false`
+  splits multi-series paths at gaps, and grouped multi-bar, combo (bars and
+  line points), and multi-series bubble guard `isFiniteNumber(row.y)` so
+  `y: null` is always a gap and never coerced to zero (`yScale(0)`); ordinal
+  labels like `"Day 1"`, `"Cohort 2024"`, `"Wave 1 2024"`, `"Plan 2024"`, and
+  `"2024-99-99"` stay categorical instead of corrupting into time axes
+  (`isDateLike` restricts word positions to real month names and gates every
+  match on a finite `Date.parse`); the default number formatter preserves
+  significant digits on sub-milli values instead of rounding to `"0"`.
+- **Scales, axes & RTL** — `ticks()` uses a two-sided float epsilon and never
+  emits phantom ticks beyond the domain; crowded X-tick labels auto-fit via
+  thinning, ellipsis truncation, or `-90°` vertical rotation (`text-anchor="end"`
+  on a `>= 22 px` grid so rotated ticks extend down-and-left away from the plot
+  and never intrude or overlap, shared with heatmap), with edge anchors adjusted
+  instead of clipping; left/right margins grow dynamically for wide Y tick
+  labels, rotated Y-axis labels, and the first rotated X tick's leftward extent;
+  short plots (`< 150 px` plot height) scale down default Y tick density; a
+  right legend anchors past the right-axis gutter; `stack: 'percent'` formats Y
+  ticks as `0%..100%` unless `yFormat` is set; `direction: 'rtl'` mirrors
+  categorical order across all categorical chart types (including line, area,
+  scatter, bubble, histogram bins, boxplot, and candlestick).
+- **Palette & theming** — an explicit `palette` (`'colorblind'` or a custom
+  array of any length) wins over CSS `--vd-chart-N` tokens even when the
+  package stylesheet is imported, custom arrays keep their full length (`> 8`),
+  and the theme observer forwards `palette` while also watching `data-theme`
+  (and related attributes) on ancestor elements. Without a `palette` option the
+  CSS token cascade is unchanged.
+- **Chrome layout & re-render stability** — `ChartInstance.render()` resets
+  `layoutExtra` and recomputes adaptive extras against `instance.baseMargin`
+  across up to 3 bounded passes so theme toggles, `update()`, resize, legend
+  clicks, and `resetZoom()` preserve grown margins without oscillating; chart
+  `title` ellipsis-truncates to `width - margin.left` and shares the top row
+  with a top legend only when both fit (otherwise the legend wraps below and
+  grows `margin.top`); data labels poking above the plot top grow `margin.top`
+  when colliding with chrome; `pruneOverlappingDataLabels` deterministically
+  hides clashing value labels (`hideOverlap`-style) after the final layout pass.
+- **Marks & legend toggle** — negative bar labels render below negative bars
+  in all three bar paths; funnel stage labels use a contrasting fill inside the
+  stage or move outside only when outside room fits more characters (preventing
+  invisible 1:1 text or `"O…"` truncation on wide top stages); pie/donut slice
+  labels adapt to slice luminance; donut `centerLabel`/`centerSubLabel` scale to
+  the hole and truncate at the 9 px floor; donut/pie `legend.toggle` is two-way
+  (colors and legend items stay keyed on all rows, hiding all slices renders
+  `"No data"` while keeping the full legend interactive, also radar series);
+  gauge arcs render as filled ring sectors with radius-scaled value text and a
+  hub-clearing bottom label; radar uses symmetric polar margins, angle-aware
+  label anchors, and truncation.
+- **Plugin parity** — `bubble` supports `series` / `color` / `legend` and
+  keeps categorical X labels in tooltips/aria; `histogram`, `waterfall`, and
+  `combo` honor `dataLabels`; heatmap `colorScale` accepts `rgb()/rgba()` and
+  3-digit hex.
+- **Canvas & export** — canvas marks are clipped to the plot (zoom-safe) and
+  hit-testing respects both plot axes; `toSVG()` / `toPNG()` embed the canvas
+  layer as an `<image>` and strip `.vd-chart-focus-ring`, so canvas-mode
+  exports contain the marks.
+- **Sizing** — explicit `width` / `height` are used as-is (the 160/140 px floors
+  apply only to measured sizes) and an explicit height sets the container
+  `min-height` so the CSS `220px` floor can't inflate short banners.
+
+### Changed
+
+- `tests/charts/fixtures/dom-golden-1x.json` regenerated for the additive
+  marker classes only (`vd-chart-title-text`, `vd-chart-axis-label-x`,
+  `vd-chart-center-label`, `vd-chart-center-sublabel`,
+  `vd-chart-legend-top/-right`); all geometry of the pinned 1.x cases is
+  unchanged. Regenerate with `REGEN_GOLDEN=1 pnpm exec vitest run
+  tests/charts/dom-stability.spec.ts`.
+- Expanded QA gates with a 2-tier visual/geometric stress audit (`ci:check` for
+  fast Tier 1 GitHub CI, `test:stress` / `test:stress:full` and `release:check`
+  for full multi-viewport light/dark Vue 3 matrix, on-mark contrast, tooltip
+  bounds/contrast, and `toSVG()` verification).
+
 ## 2.0.0 — 2026-12-06
 
 Purely additive major release, aligned with the `@vanduo-oss/vd3` 2.0.0 wave:

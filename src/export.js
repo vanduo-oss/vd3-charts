@@ -21,7 +21,35 @@ export function chartToSVG(instance) {
     el.removeAttribute('tabindex');
     el.removeAttribute('focusable');
   });
+  // The canvas focus ring is a transient interaction overlay, not chart data.
+  clone.querySelectorAll('.vd-chart-focus-ring').forEach((el) => el.remove());
+  // Canvas renderer: the marks live on a sibling <canvas> layer, not in the
+  // SVG — embed it as a data-URL <image> so exports contain the marks (and
+  // toPNG(), which rasterizes this SVG, includes them too).
+  const canvasLayer = instance.target?.querySelector?.('canvas.vd-chart-canvas');
+  if (canvasLayer && typeof canvasLayer.toDataURL === 'function') {
+    const href = (() => {
+      try {
+        return canvasLayer.toDataURL('image/png');
+      } catch {
+        return null;
+      }
+    })();
+    if (href && href.startsWith('data:image/png;base64,') && href.length > 100) {
+      const size = instance.size || { width: 640, height: 360 };
+      const image = document.createElementNS(SVG_NS, 'image');
+      image.setAttribute('href', href);
+      image.setAttribute('x', '0');
+      image.setAttribute('y', '0');
+      image.setAttribute('width', String(size.width));
+      image.setAttribute('height', String(size.height));
+      image.setAttribute('class', 'vd-chart-canvas-export');
+      image.setAttribute('aria-hidden', 'true');
+      clone.appendChild(image);
+    }
+  }
   clone.setAttribute('xmlns', SVG_NS);
+  clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
   const theme = instance.theme || {};
   const vars = [];
   (theme.colors || []).forEach((color, index) => {

@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    # Pin to 24.04: `playwright install --with-deps` needs font packages
+    # (fonts-unifont, xfonts-*, ...) that no longer exist on ubuntu-26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,14 +29,13 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      # Fail on moderate+ advisories except the approved braces exception.
-      # CVE-2026-93687 scope, rationale and removal: SECURITY-AUDIT.md.
-      # release:check repeats that audit and then runs lint, format, stylelint,
-      # unit tests, build, skill and type checks, Playwright, strict OpenSpec,
-      # and the packed ESM/CJS consumer smoke. It does not publish.
+      # Tier 1 CI gate (`ci:check`): audit, lint, format, stylelint, unit tests,
+      # build, gzip size budgets, skill and type checks, fast Playwright core
+      # + crucial-core Vue stress invariants, strict OpenSpec, and pack-smoke.
+      # Local pre-release `pnpm run release:check` adds Tier 2a `test:stress:full`.
       - name: E2E browser
         run: npx playwright install --with-deps chromium
-      - run: pnpm run release:check
+      - run: pnpm run ci:check
 
   node-20:
     runs-on: ubuntu-latest

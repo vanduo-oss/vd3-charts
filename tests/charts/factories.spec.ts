@@ -21,6 +21,7 @@ import {
   VD_CHARTS_VERSION,
   resolveTheme,
 } from '../../src/core.js';
+import { measureTarget } from '../../src/util.js';
 import type { ChartInstance } from '../../src/core';
 
 const instances: ChartInstance[] = [];
@@ -71,18 +72,28 @@ describe('chart factory — SVG shell', () => {
     expect(svg.getAttribute('viewBox')).toBe('0 0 640 360');
   });
 
-  it('honors explicit width/height and clamps to the minimum', () => {
+  it('honors explicit width/height as-is; floors apply only to measured sizes', () => {
     const el = target();
     track(BarChart({ target: el, width: 400, height: 200, data: BAR_ROWS, x: 'cat', y: 'val' }));
     const svg = el.querySelector('svg.vd-chart-svg')!;
     expect(svg.getAttribute('width')).toBe('400');
     expect(svg.getAttribute('height')).toBe('200');
 
+    // Explicit sizes are respected without the 160/140 floors (v2.0.1: short
+    // banners and narrow cards render at the requested size).
     const el2 = target();
     track(BarChart({ target: el2, width: 50, height: 10, data: BAR_ROWS, x: 'cat', y: 'val' }));
     const svg2 = el2.querySelector('svg.vd-chart-svg')!;
-    expect(svg2.getAttribute('width')).toBe('160'); // clamped
-    expect(svg2.getAttribute('height')).toBe('140'); // clamped
+    expect(svg2.getAttribute('width')).toBe('50');
+    expect(svg2.getAttribute('height')).toBe('10');
+
+    // Derived (measured) sizes still clamp to the floors.
+    const measured = measureTarget(
+      { clientWidth: 100, clientHeight: 100, querySelectorAll: () => [] },
+      {},
+    );
+    expect(measured.width).toBe(160);
+    expect(measured.height).toBe(140);
   });
 
   it('resolves a string selector target', () => {
@@ -299,12 +310,12 @@ describe('resolveTheme — window branch (stubbed token cascade)', () => {
 });
 
 describe('charts version constant', () => {
-  it('VD_CHARTS_VERSION === "2.0.0"', () => {
-    expect(VD_CHARTS_VERSION).toBe('2.0.0');
+  it('VD_CHARTS_VERSION === "2.0.1"', () => {
+    expect(VD_CHARTS_VERSION).toBe('2.0.1');
   });
 
   it('matches package.json version', () => {
     expect(pkg.version).toBe(VD_CHARTS_VERSION);
-    expect(pkg.version).toBe('2.0.0');
+    expect(pkg.version).toBe('2.0.1');
   });
 });

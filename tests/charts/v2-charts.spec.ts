@@ -349,14 +349,14 @@ describe('stacking (bar / area, incl. percent)', () => {
     void atP;
   });
 
-  it("stack: 'percent' normalizes the domain to [0, 1]", () => {
+  it("stack: 'percent' normalizes the domain to [0, 1] and formats ticks as percentages", () => {
     const el = target();
     track(
       BarChart({ target: el, series, x: 'x', y: 'y', stack: 'percent', width: 640, height: 360 }),
     );
-    const yTicks = tickLabels(el, 'vd-chart-tick-y').map(Number);
-    expect(Math.max(...yTicks)).toBe(1);
-    expect(Math.min(...yTicks)).toBe(0);
+    const yTicks = tickLabels(el, 'vd-chart-tick-y');
+    // v2.0.1: percent stacks label the y axis as 0%..100% unless yFormat is set.
+    expect(yTicks).toEqual(['0%', '20%', '40%', '60%', '80%', '100%']);
   });
 
   it('absent stack keeps 1.x grouped bars (inner offsets, raw domain)', () => {

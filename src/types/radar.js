@@ -19,10 +19,12 @@ import {
 } from '../util.js';
 import { niceDomain, scaleLinear } from '../scales.js';
 import { polarPoint } from '../curves.js';
-import { createSvgShell, renderEmpty, renderCartesianLegend } from '../chrome.js';
+import { CHAR_W_TICK, createSvgShell, renderEmpty, renderCartesianLegend } from '../chrome.js';
 import { addMark, finishChart, fmtOf, marksGroup } from './shared.js';
 
 function renderRadar(instance) {
+  // Polar layout: symmetric margins (like donut/pie), no cartesian y-axis side.
+  instance.options.polar = true;
   const shell = createSvgShell(instance);
   const { svg, size, theme, plot } = shell;
   const options = instance.options;
@@ -44,26 +46,31 @@ function renderRadar(instance) {
     return;
   }
 
+  // Legend toggle state: series hidden via `legend: { toggle: true }` clicks.
+  const hidden = instance.hiddenRadarSeries || (instance.hiddenRadarSeries = new Set());
   const allValues = [];
-  const series = seriesDefs.map((def) => {
-    const accessor = createAccessor(def.field, def.field);
-    const points = axes.map((axis) => {
-      const datum = data.find((d) => String(axisAccessor(d)) === axis);
-      const v = toNumber(accessor(datum ?? {}));
-      if (isFiniteNumber(v)) allValues.push(v);
-      return isFiniteNumber(v) ? v : 0;
-    });
-    return {
-      name: def.name,
-      points,
-      color: theme.colors[seriesDefs.indexOf(def) % theme.colors.length],
-    };
-  });
+  const series = seriesDefs
+    .map((def) => {
+      const accessor = createAccessor(def.field, def.field);
+      const points = axes.map((axis) => {
+        const datum = data.find((d) => String(axisAccessor(d)) === axis);
+        const v = toNumber(accessor(datum ?? {}));
+        if (isFiniteNumber(v)) allValues.push(v);
+        return isFiniteNumber(v) ? v : 0;
+      });
+      return {
+        name: def.name,
+        points,
+        color: theme.colors[seriesDefs.indexOf(def) % theme.colors.length],
+      };
+    })
+    .filter((s) => !hidden.has(s.name));
 
   const max = niceDomain(allValues.length ? allValues : [0, 1], { includeZero: true })[1] || 1;
   const cx = (plot.left + plot.right) / 2;
   const cy = (plot.top + plot.bottom) / 2;
-  const radius = Math.max(20, Math.min(plot.right - plot.left, plot.bottom - plot.top) / 2 - 28);
+  // Reserve room for the vertex labels around the polygon.
+  const radius = Math.max(20, Math.min(plot.right - plot.left, plot.bottom - plot.top) / 2 - 44);
   const angleFor = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / axes.length;
   const rScale = scaleLinear({ domain: [0, max], range: [0, radius] });
 
@@ -107,7 +114,19 @@ function renderRadar(instance) {
         'aria-hidden': 'true',
       }),
     );
-    const labelP = polarPoint(cx, cy, radius + 14, angleFor(i));
+    const labelP = polarPoint(cx, cy, radius + 12, angleFor(i));
+    // Angle-aware anchor so side labels hug their vertex instead of running
+    // across the polygon; truncate to the space left inside the SVG edge.
+    const cos = Math.cos(angleFor(i));
+    const anchor = cos > 0.3 ? 'start' : cos < -0.3 ? 'end' : 'middle';
+    const room =
+      anchor === 'start'
+        ? size.width - labelP.x - 4
+        : anchor === 'end'
+          ? labelP.x - 4
+          : Math.min(labelP.x, size.width - labelP.x) * 2 - 8;
+    const maxChars = Math.max(2, Math.floor(Math.max(0, room) / CHAR_W_TICK));
+    const text = String(axis);
     append(
       svg,
       setText(
@@ -117,10 +136,10 @@ function renderRadar(instance) {
           y: labelP.y + 4,
           fill: theme.mutedTextColor,
           'font-size': 11,
-          'text-anchor': 'middle',
+          'text-anchor': anchor,
           'aria-hidden': 'true',
         }),
-        axis,
+        text.length <= maxChars ? text : `${text.slice(0, Math.max(1, maxChars - 1))}…`,
       ),
     );
   });
@@ -174,10 +193,18 @@ function renderRadar(instance) {
     rows: axes.map((axis, i) => [axis, ...series.map((s) => fmt.number(s.points[i]))]),
   });
 
-  if (options.legend !== false && series.length > 1) {
+  if (options.legend !== false && seriesDefs.length > 1) {
     renderCartesianLegend(
       svg,
-      series.map((s, i) => ({ label: s.name, color: theme.colors[i % theme.colors.length] })),
+      seriesDefs.map((def, i) => ({
+        label: def.name,
+        color: theme.colors[i % theme.colors.length],
+        hidden: hidden.has(def.name),
+        onToggle: () => {
+          if (hidden.has(def.name)) hidden.delete(def.name);
+          else hidden.add(def.name);
+        },
+      })),
       options,
       theme,
       plot,

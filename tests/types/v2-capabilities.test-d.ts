@@ -241,6 +241,37 @@ const rootSetFormatter: typeof setNumberFormatter = Root.setNumberFormatter;
 const rootTimeTicks: typeof timeIntervalTicks = Root.timeIntervalTicks;
 const rootVersion: string = Root.VD_CHARTS_VERSION;
 const seriesType: Series<Sale> = { name: 'S', axis: 'right', type: 'line', hidden: true };
+// 2.0.1 plugin parity: bubble accepts series; histogram/waterfall/combo accept
+// dataLabels (VdChartProps is shared across types).
+const bubbleProps: VdChartProps = {
+  type: 'bubble',
+  series: [{ name: 'S1', data: [{ x: 1, y: 2, r: 5 }] }],
+  x: 'x',
+  y: 'y',
+  r: 'r',
+  dataLabels: true,
+};
+const histogramProps: VdChartProps = {
+  type: 'histogram',
+  data: [{ value: 1 }],
+  bins: 8,
+  dataLabels: true,
+};
+const waterfallProps: VdChartProps = {
+  type: 'waterfall',
+  data: [{ label: 'a', value: 1 }],
+  dataLabels: { color: '#333' },
+};
+const comboProps: VdChartProps = {
+  type: 'combo',
+  data: [{ x: 'Jan', revenue: 1, deals: 2 }],
+  series: [{ name: 'R', y: 'revenue', type: 'bar' }],
+  dataLabels: true,
+};
+void bubbleProps;
+void histogramProps;
+void waterfallProps;
+void comboProps;
 void rootScaleLog;
 void rootSetFormatter;
 void rootTimeTicks;

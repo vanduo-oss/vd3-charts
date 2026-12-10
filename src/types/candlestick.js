@@ -61,6 +61,8 @@ function renderCandlestick(instance) {
   }
 
   const categories = unique(rows.map((r) => String(r.x)));
+  // RTL mirrors the horizontal axis: categories run right-to-left.
+  if (shell.rtl) categories.reverse();
   const xScale = scaleBand({ domain: categories, range: [plot.left, plot.right], padding: 0.25 });
   const yScales = buildYScales(
     instance,

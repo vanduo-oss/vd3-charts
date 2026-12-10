@@ -9,6 +9,7 @@ import {
   measureTarget,
   nextId,
   normalizeMargin,
+  relativeLuminance,
   setText,
   svgEl,
   toArray,
@@ -182,6 +183,11 @@ export function appendMark(
       click: hasClick ? click : null,
       hit: hit || null,
       interactive: Boolean(forceInteractive) || hasClick || hasTooltip,
+      // Whether the parent group carries a clip-path (cartesian marks groups
+      // do): the canvas renderer clips these descriptors to the plot rect.
+      clipped: Boolean(
+        group && typeof group.getAttribute === 'function' && group.getAttribute('clip-path'),
+      ),
     };
     if (!instance.__markDescriptors) instance.__markDescriptors = [];
     instance.__markDescriptors.push(descriptor);
@@ -469,6 +475,197 @@ export const RIGHT_LEGEND_MIN_WIDTH = 520;
 /** Extra right gutter reserved when a secondary (right) y axis is active. */
 export const RIGHT_AXIS_GUTTER = 48;
 
+// ---------------------------------------------------------------------------
+// Adaptive chrome layout: deterministic text-width estimation (no DOM
+// measurement, so jsdom and browsers agree) + a bounded post-draw margin pass
+// in ChartInstance.render() that grows margins when rendered chrome overflows.
+// ---------------------------------------------------------------------------
+
+/** Estimated px width per char of an 11 px axis/legend label. */
+export const CHAR_W_TICK = 6.8;
+/** Estimated px width per char of the 14 px semibold title. */
+export const CHAR_W_TITLE = 8;
+/** Estimated px width per char of a 10 px data label. */
+export const CHAR_W_LABEL = 6.2;
+/**
+ * Rotation applied to X-tick labels when they can't fit horizontally.
+ * -90° (vertical, anchor 'end', reading bottom-to-top) is used deliberately:
+ * an angled label's axis-aligned bounding box is ~0.82·width wide, so any
+ * non-vertical angle overlaps its neighbours' boxes at any dense thinning;
+ * at -90° the box is only ~13 px wide (the line height), so the >= 22 px
+ * thinning grid never overlaps and the maximum number of labels survives.
+ */
+export const XTICK_ROTATE_DEG = -90;
+/** Estimated line-box height of an 11 px tick label (AABB height when vertical). */
+export const TICK_LINE_H = 13.5;
+
+/**
+ * Compute the margin extras needed so the just-rendered chrome fits inside the
+ * SVG. Reads only element attributes/text (deterministic), compares against
+ * `instance.baseMargin` (the configured margin WITHOUT any previous
+ * `layoutExtra` — so re-renders converge to the same extras instead of
+ * oscillating), and returns zeroed deltas when nothing overflows — so charts
+ * that already fit render byte-identical to before.
+ */
+export function computeLayoutExtra(instance) {
+  const target = instance?.target;
+  const plot = instance?.plot;
+  const size = instance?.size;
+  const margin = instance?.baseMargin || instance?.layoutMargin;
+  const options = instance?.options || {};
+  const empty = { left: 0, right: 0, top: 0, bottom: 0 };
+  if (!target || !plot || !size || !margin || typeof target.querySelectorAll !== 'function') {
+    return empty;
+  }
+  const extra = { left: 0, right: 0, top: 0, bottom: 0 };
+  const rtl = Boolean(plot.rtl);
+
+  // Y tick labels (primary side) — left, or right under RTL.
+  let maxYW = 0;
+  target.querySelectorAll('.vd-chart-tick-y').forEach((el) => {
+    maxYW = Math.max(maxYW, String(el.textContent ?? '').length * CHAR_W_TICK);
+  });
+  if (maxYW > 0) {
+    const req = (options.yAxis?.label ? 30 : 10) + maxYW + 2;
+    if (rtl) extra.right = Math.max(extra.right, req - margin.right);
+    else extra.left = Math.max(extra.left, req - margin.left);
+  }
+
+  // Secondary (right) y axis ticks + right-edge legend share the right side.
+  // The shell already reserves RIGHT_AXIS_GUTTER (right axis) and
+  // legendGutter (right legend) ON TOP of margin.right, so compare against
+  // that total available space.
+  const axisGutter = plot.rightAxis ? RIGHT_AXIS_GUTTER : 0;
+  const legendGutter = plot.legendGutter || 0;
+  let needRight = 0;
+  let maxY2W = 0;
+  target.querySelectorAll('.vd-chart-tick-y2').forEach((el) => {
+    maxY2W = Math.max(maxY2W, String(el.textContent ?? '').length * CHAR_W_TICK);
+  });
+  if (maxY2W > 0) {
+    needRight = Math.max(needRight, axisGutter + (options.yAxisRight?.label ? 32 : 12) + maxY2W);
+  }
+  let maxLW = 0;
+  target.querySelectorAll('.vd-chart-legend-right text').forEach((el) => {
+    maxLW = Math.max(maxLW, String(el.textContent ?? '').length * CHAR_W_TICK);
+  });
+  if (legendGutter && maxLW > 0) {
+    needRight = Math.max(needRight, axisGutter + 12 + 16 + maxLW + 4);
+  }
+  // The donut/pie right legend is drawn inside the plot's right edge (it
+  // reserves space via its own legendSpace, not legendGutter) — its width
+  // still needs right-side room when it extends past plot.right.
+  if (!legendGutter && maxLW > 0) {
+    const maxLX = Math.max(
+      ...Array.from(target.querySelectorAll('.vd-chart-legend-right text')).map(
+        (el) => Number(el.getAttribute('x')) || 0,
+      ),
+    );
+    needRight = Math.max(needRight, axisGutter + maxLX + 16 + maxLW + 4 - plot.right);
+  }
+  extra.right = Math.max(extra.right, needRight - (margin.right + axisGutter + legendGutter));
+
+  // X tick labels — horizontal need 24 px below the plot; rotated labels need
+  // 20 + |sin|·width + |cos|·lineHeight + 4 (at -90° that's 20 + width + 4).
+  // The x-axis label sits 40 px below the plot. Rotated labels are anchored
+  // 'end', so the FIRST tick's text also projects LEFT of its anchor by
+  // |cos|·width + |sin|·lineHeight — that projection must fit inside the left
+  // margin too (it used to shoot up into the plot / clip off the SVG).
+  let reqBottom = options.xAxis?.label ? 44 : 24;
+  let maxRotW = 0;
+  target.querySelectorAll('.vd-chart-tick-x').forEach((el) => {
+    const y = Number(el.getAttribute('y')) || 0;
+    const x = Number(el.getAttribute('x')) || 0;
+    const dy = y - plot.bottom;
+    // 1.15 safety factor: real glyph widths can exceed the 6.8 px/char
+    // estimate (caps-heavy strings), and an underestimated rotated extent
+    // clips the bottom of the SVG.
+    const w = String(el.textContent ?? '').length * CHAR_W_TICK * 1.15;
+    const rotMatch = /rotate\((-?\d+(?:\.\d+)?)/.exec(el.getAttribute('transform') || '');
+    const rotated = Boolean(rotMatch);
+    const need = rotated
+      ? dy + Math.abs(Math.sin((Number(rotMatch[1]) * Math.PI) / 180)) * w + 4
+      : dy + 4;
+    reqBottom = Math.max(reqBottom, need);
+    if (rotated) {
+      maxRotW = Math.max(maxRotW, w);
+      const rad = (Number(rotMatch[1]) * Math.PI) / 180;
+      const leftExtent = Math.abs(Math.cos(rad)) * w + Math.abs(Math.sin(rad)) * TICK_LINE_H;
+      // absolute left edge of the rotated text = x - leftExtent; the offset of
+      // x inside the plot is margin-independent, so the required base left
+      // margin is leftExtent - (x - plot.left).
+      extra.left = Math.max(extra.left, leftExtent - (x - plot.left) - margin.left);
+    }
+  });
+  // An x-axis label below rotated ticks sits under them: 20 + rotated extent
+  // + 14 gap + ~12 text height.
+  if (options.xAxis?.label && maxRotW > 0) reqBottom = Math.max(reqBottom, 20 + maxRotW + 30);
+  // Cap the bottom growth so extreme label counts can't collapse the plot.
+  reqBottom = Math.min(reqBottom, size.height * 0.6);
+  extra.bottom = Math.max(extra.bottom, reqBottom - margin.bottom);
+
+  // Top chrome: title band (24) + top-legend rows (max baseline + descent).
+  let reqTop = options.title ? 24 : 0;
+  let maxLegendY = 0;
+  target.querySelectorAll('.vd-chart-legend-top text').forEach((el) => {
+    const y = Number(el.getAttribute('y')) || 0;
+    reqTop = Math.max(reqTop, y + 5);
+    maxLegendY = Math.max(maxLegendY, y);
+  });
+  // Data labels whose BOX pokes above the plot top (tall bars at plot.top - 4,
+  // peak points at plot.top - 8 — a 10 px label's box reaches ~10 px above its
+  // baseline even when the baseline itself is below plot.top) must clear the
+  // top chrome band and legend rows — but only when they actually overlap a
+  // chrome element horizontally, so a peak label in the middle of a wide chart
+  // doesn't grow the top margin.
+  // Pokes are measured against the BASE plot top (margin.top), not the current
+  // plot.top: growing the top margin shifts labels down together with the plot,
+  // so a current-plot measurement would flip the clash decision on every pass
+  // and oscillate. Base-relative values are invariant, so the extra converges
+  // in one pass and stays stable across re-renders and theme toggles.
+  const topDelta = Math.max(0, (plot.top || 0) - (margin.top || 0));
+  const labelSpans = [];
+  let maxPoke = 0;
+  target.querySelectorAll('.vd-chart-data-label').forEach((el) => {
+    const y = (Number(el.getAttribute('y')) || 0) - topDelta;
+    const boxTop = y - 10;
+    if (boxTop < margin.top) maxPoke = Math.max(maxPoke, margin.top - boxTop);
+    const x = Number(el.getAttribute('x')) || 0;
+    const w = String(el.textContent ?? '').length * CHAR_W_LABEL;
+    const anchor = el.getAttribute('text-anchor') || 'middle';
+    const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+    labelSpans.push([left, left + w, boxTop]);
+  });
+  if (maxPoke > 0 && labelSpans.length) {
+    const chromeBottom = Math.max(options.title ? 24 : 0, maxLegendY + 5);
+    const chromeSpans = [];
+    const titleText = instance.displayTitle || options.title;
+    if (titleText) {
+      // 1.25 safety factor: real glyph widths can exceed the 8 px/char
+      // estimate (wide fallbacks such as DejaVu Sans run ~9.2 px/char at
+      // 14 px semibold), and an underestimated title span let data labels
+      // overlap the title on Linux runners while passing on macOS.
+      chromeSpans.push([margin.left, margin.left + String(titleText).length * CHAR_W_TITLE * 1.25]);
+    }
+    target.querySelectorAll('.vd-chart-legend-top text').forEach((el) => {
+      const tx = Number(el.getAttribute('x')) || 0;
+      chromeSpans.push([tx - 14, tx + String(el.textContent ?? '').length * 6.5]);
+    });
+    const collides = labelSpans.some(
+      ([l, r, boxTop]) => boxTop < chromeBottom && chromeSpans.some(([cl, cr]) => l < cr && r > cl),
+    );
+    if (collides) reqTop = Math.max(reqTop, chromeBottom + maxPoke + 2);
+  }
+  extra.top = Math.max(extra.top, reqTop - margin.top);
+
+  return {
+    left: Math.max(0, extra.left),
+    right: Math.max(0, extra.right),
+    top: Math.max(0, extra.top),
+    bottom: Math.max(0, extra.bottom),
+  };
+}
+
 /**
  * True when a secondary right y axis is requested: `yAxisRight` option set AND
  * at least one series (or the implicit single series via `axis: 'right'`) binds
@@ -490,6 +687,23 @@ export function createSvgShell(instance) {
     // Mirror horizontal margins for RTL: the y axis moves to the right.
     margin = { ...margin, left: margin.right, right: margin.left };
   }
+  // Adaptive chrome layout: margins grown by the post-draw pass (see
+  // computeLayoutExtra) are merged on top of the configured margin. The
+  // UNADJUSTED margin is stashed separately as `baseMargin` — computeLayoutExtra
+  // measures requirements against it, so every render() recomputes the same
+  // extras from the same base instead of subtracting an already-grown margin
+  // (which made the extras collapse to 0 on every even re-render).
+  instance.baseMargin = margin;
+  const extra = instance.layoutExtra;
+  if (extra) {
+    margin = {
+      top: margin.top + (extra.top || 0),
+      right: margin.right + (extra.right || 0),
+      bottom: margin.bottom + (extra.bottom || 0),
+      left: margin.left + (extra.left || 0),
+    };
+  }
+  instance.layoutMargin = margin;
   const rightAxis = !options.polar && wantsRightAxis(options);
   const extraRight = rightAxis ? RIGHT_AXIS_GUTTER : 0;
   const reserveRight =
@@ -510,6 +724,13 @@ export function createSvgShell(instance) {
   if (getComputedStyle(target).position === 'static') {
     target.style.position = 'relative';
     instance.addedRelativePosition = true;
+  }
+  if (Number(options.height) > 0 && !target.style.minHeight) {
+    // Beat the stylesheet's `min-height: 220px` floor so an explicit height
+    // isn't inflated by the container CSS (mirrors the Vue wrapper's inline
+    // min-height); restored on destroy().
+    target.style.minHeight = `${Math.round(size.height)}px`;
+    instance.addedMinHeight = true;
   }
 
   const svg = svgEl('svg', {
@@ -553,10 +774,23 @@ export function createSvgShell(instance) {
   }
 
   if (options.title) {
+    // Truncate the visible title with an ellipsis so it can never clip off the
+    // right edge of the SVG when the left margin grew for wide Y labels (the
+    // full title stays available via the <title> element / aria). The legend
+    // planner reads `instance.displayTitle` so its side-by-side fit check uses
+    // the same truncated width that is actually drawn.
+    const maxTitleChars = Math.max(1, Math.floor((size.width - margin.left - 6) / CHAR_W_TITLE));
+    const rawTitle = String(options.title);
+    const displayTitle =
+      rawTitle.length > maxTitleChars
+        ? `${rawTitle.slice(0, Math.max(1, maxTitleChars - 1))}…`
+        : rawTitle;
+    instance.displayTitle = displayTitle;
     append(
       svg,
       setText(
         svgEl('text', {
+          class: 'vd-chart-title-text',
           x: margin.left,
           y: 18,
           fill: theme.textColor,
@@ -564,9 +798,11 @@ export function createSvgShell(instance) {
           'font-weight': 600,
           'aria-hidden': 'true',
         }),
-        options.title,
+        displayTitle,
       ),
     );
+  } else {
+    instance.displayTitle = null;
   }
 
   target.appendChild(svg);
@@ -619,6 +855,84 @@ export function drawAxisLine(svg, x1, y1, x2, y2, theme) {
   );
 }
 
+/**
+ * Plan X-tick label rendering so adjacent labels never overlap and edge labels
+ * stay inside the SVG. Given formatted `labels` at pixel `positions`:
+ * - when labels fit their slot, render as-is (1.x geometry, goldens safe);
+ * - when the slot is >= 34 px, truncate long labels with an ellipsis;
+ * - otherwise rotate XTICK_ROTATE_DEG (-90°, vertical), thin ticks to >= 22 px
+ *   spacing, and truncate to a capped bottom growth so the plot can't collapse.
+ * Returns `[{ index, label, x, anchor, rotate }]`. Edge labels switch to
+ * start/end anchors when centered text would leave the SVG. Rotated labels are
+ * ALL anchored 'end': under the rotation an 'end' anchor extends away from the
+ * plot (downward), while 'start' on the first tick would shoot up INTO the
+ * plot area (up to ~54 px across bars/boxplots/heatmap cells).
+ */
+export function planXTickLabels(labels, positions, plot, size) {
+  const n = labels.length;
+  if (!n) return [];
+  const widths = labels.map((label) => String(label).length * CHAR_W_TICK);
+  const maxW = Math.max(...widths);
+  let slot = Infinity;
+  for (let i = 0; i < n - 1; i += 1) {
+    slot = Math.min(slot, Math.abs(positions[i + 1] - positions[i]));
+  }
+  if (!Number.isFinite(slot)) slot = Math.max(1, plot.right - plot.left);
+  const plotW = Math.max(1, plot.right - plot.left);
+  const truncate = (text, maxChars) => {
+    const s = String(text);
+    return s.length <= maxChars ? s : `${s.slice(0, Math.max(1, maxChars - 1))}…`;
+  };
+  const anchorFor = (i, w) => {
+    if (i === 0 && positions[0] - w / 2 < 0) return 'start';
+    if (i === n - 1 && positions[n - 1] + w / 2 > size.width) return 'end';
+    return 'middle';
+  };
+
+  if (maxW <= 0.95 * slot || slot >= 34) {
+    const truncateChars = slot >= 34 ? Math.max(4, Math.floor(slot / CHAR_W_TICK) - 1) : Infinity;
+    const planned = [];
+    labels.forEach((label, i) => {
+      const text = truncate(label, truncateChars);
+      planned.push({
+        index: i,
+        label: text,
+        x: positions[i],
+        anchor: anchorFor(i, text.length * CHAR_W_TICK),
+        rotate: false,
+      });
+    });
+    return planned;
+  }
+
+  // Rotated layout: cap the bottom growth, thin to >= 22 px per shown label
+  // (at -90° the label's AABB is only ~13.5 px wide, so 22 px never overlaps).
+  const rad = (XTICK_ROTATE_DEG * Math.PI) / 180;
+  const sinA = Math.abs(Math.sin(rad));
+  const maxBottom = Math.min(size.height * 0.6, 46 + 60);
+  const maxRotChars = Math.max(
+    4,
+    Math.floor(Math.max(20, (maxBottom - 28) / Math.max(0.2, sinA)) / CHAR_W_TICK),
+  );
+  const shownCount = Math.max(1, Math.floor(plotW / 22));
+  const k = Math.max(1, Math.ceil(n / shownCount));
+  const planned = [];
+  for (let i = 0; i < n; i += 1) {
+    if (i % k !== 0) continue;
+    const text = truncate(labels[i], maxRotChars);
+    planned.push({
+      index: i,
+      label: text,
+      x: positions[i],
+      // 'end' for every rotated tick: the text runs away from the plot,
+      // including tick 0 (a 'start' anchor shoots up into the plot area).
+      anchor: 'end',
+      rotate: true,
+    });
+  }
+  return planned;
+}
+
 export function drawCartesianAxes(svg, config) {
   const { plot, xScale, yScale, xTicks, yTicks, theme, options, categoricalX } = config;
   const rtl = config.rtl ?? plot.rtl ?? false;
@@ -657,7 +971,7 @@ export function drawCartesianAxes(svg, config) {
           'font-size': 11,
           'text-anchor': yAnchor,
         }),
-        fmt.tick(tick, options.yFormat),
+        fmt.tick(tick, config.yTickFormat ?? options.yFormat),
       ),
     );
   });
@@ -737,51 +1051,67 @@ export function drawCartesianAxes(svg, config) {
     }
   }
 
+  const tickInfos = [];
   xTicks.forEach((tick) => {
     let x = xScale(tick);
     if (categoricalX && typeof xScale.bandwidth === 'function') {
       x += xScale.bandwidth() / 2;
     }
     if (!isFiniteNumber(x)) return;
-    append(
-      axisGroup,
-      svgEl('line', {
-        x1: x,
-        y1: plot.bottom,
-        x2: x,
-        y2: plot.bottom + 5,
-        stroke: theme.axisColor,
-        'stroke-width': 1,
-      }),
-    );
     const label = categoricalX
       ? formatCategory(tick)
       : config.xTickInterval && tick instanceof Date
         ? fmt.timeTick(tick, config.xTickInterval)
         : fmt.tick(tick, options.xFormat);
+    tickInfos.push({ x, label });
+  });
+  const planned = planXTickLabels(
+    tickInfos.map((t) => t.label),
+    tickInfos.map((t) => t.x),
+    plot,
+    size,
+  );
+  const rotRad = (XTICK_ROTATE_DEG * Math.PI) / 180;
+  const rotSin = Math.abs(Math.sin(rotRad));
+  let maxRotExt = 0;
+  planned.forEach((p) => {
+    const info = tickInfos[p.index];
     append(
       axisGroup,
-      setText(
-        svgEl('text', {
-          class: 'vd-chart-tick-x',
-          x,
-          y: plot.bottom + 20,
-          fill: theme.mutedTextColor,
-          'font-size': 11,
-          'text-anchor': 'middle',
-        }),
-        label,
-      ),
+      svgEl('line', {
+        x1: info.x,
+        y1: plot.bottom,
+        x2: info.x,
+        y2: plot.bottom + 5,
+        stroke: theme.axisColor,
+        'stroke-width': 1,
+      }),
     );
+    const attrs = {
+      class: 'vd-chart-tick-x',
+      x: info.x,
+      y: plot.bottom + 20,
+      fill: theme.mutedTextColor,
+      'font-size': 11,
+      'text-anchor': p.anchor,
+    };
+    if (p.rotate) {
+      attrs.transform = `rotate(${XTICK_ROTATE_DEG} ${info.x} ${plot.bottom + 20})`;
+      maxRotExt = Math.max(maxRotExt, rotSin * p.label.length * CHAR_W_TICK);
+    }
+    append(axisGroup, setText(svgEl('text', attrs), p.label));
   });
 
   if (options.xAxis?.label) {
+    // With rotated tick labels, drop the axis label below them.
+    const labelY = maxRotExt > 0 ? plot.bottom + 20 + maxRotExt + 14 : plot.bottom + 40;
     append(
       axisGroup,
       setText(
         svgEl('text', {
+          class: 'vd-chart-axis-label-x',
           x: (plot.left + plot.right) / 2,
-          y: plot.bottom + 40,
+          y: labelY,
           fill: theme.mutedTextColor,
           'font-size': 12,
           'text-anchor': 'middle',
@@ -866,7 +1196,12 @@ export function inferXScale(rows, plot, options, view) {
     };
   }
 
+  // Under `direction: 'rtl'` categorical axes run right-to-left (matching the
+  // band-based bar/waterfall/combo/heatmap renderers) — numeric/time axes keep
+  // their ascending orientation.
+  const categoricalRtl = options.direction === 'rtl';
   const domain = unique(values).map(String);
+  if (categoricalRtl) domain.reverse();
   if (explicitType === 'band') {
     const scale = scaleBand({ domain, range: [plot.left, plot.right], padding: 0.5 });
     const bandwidth = scale.bandwidth();
@@ -988,6 +1323,14 @@ export function colorForRow(color, row, theme) {
  * Normalize `options.series` (or the implicit single series) into a list of
  * `{ name, color, seriesIndex, rows }`. Series may share `options.data` with
  * their own `y` accessor, or carry their own `data`.
+ *
+ * Rows with a null/non-finite `y` are KEPT (only `x == null` rows are dropped):
+ * the union of all series' x values must preserve the original data order so
+ * the categorical X domain isn't rebuilt from filtered rows (which pushed
+ * null-gap categories to the end and drew backwards-looping lines). Consumers
+ * that need finite y already guard with `isFiniteNumber` (scales via
+ * `niceDomain`, stacking, tables, mark geometry); line/area renderers map
+ * them to `y: null` points so `connectNulls: false` can split the path.
  */
 export function buildSeriesList(options) {
   const xAccessor = createAccessor(options.x, 'x');
@@ -1000,7 +1343,7 @@ export function buildSeriesList(options) {
         x: xAccessor(datum),
         y: toNumber(yAccessor(datum)),
       }))
-      .filter((row) => row.x != null && isFiniteNumber(row.y));
+      .filter((row) => row.x != null);
 
   if (Array.isArray(options.series) && options.series.length) {
     return options.series
@@ -1169,13 +1512,14 @@ function appendLegendItem(legend, item, x, y, theme, options, instance, style = 
   }
 }
 
-function legendGroupAttrs(items, options, moreCount) {
+function legendGroupAttrs(items, options, moreCount, position = 'top') {
   const interactive =
     (legendToggleEnabled(options) && items.some((item) => typeof item.onToggle === 'function')) ||
     moreCount > 0;
+  const cls = `vd-chart-legend vd-chart-legend-${position}`;
   return interactive
-    ? { class: 'vd-chart-legend', role: 'group', 'aria-label': 'Chart legend' }
-    : { class: 'vd-chart-legend', 'aria-hidden': 'true' };
+    ? { class: cls, role: 'group', 'aria-label': 'Chart legend' }
+    : { class: cls, 'aria-hidden': 'true' };
 }
 
 /**
@@ -1193,17 +1537,38 @@ export function renderTopLegend(svg, items, theme, plot, options, instance) {
   const moreWidth = page.moreCount ? 14 + String(`+${page.moreCount} more`).length * 6.5 + 14 : 0;
   const total = widths.reduce((sum, w) => sum + w, 0) + moreWidth;
   const available = Math.max(0, plot.right - plot.left);
-  const wraps = total > available;
-  let x = wraps ? plot.left : plot.right - total;
-  let y = 14;
-  const legend = append(svg, svgEl('g', legendGroupAttrs(shown, opts, page.moreCount)));
+  // Share the title's row only when both fit side by side; otherwise start
+  // below the title band (the post-draw layout pass grows margin.top to fit
+  // the wrapped rows so they can't bleed into the plot). The fit check uses
+  // the TRUNCATED title actually drawn (instance.displayTitle), not the raw
+  // option, so a long title can't push the legend off the right edge.
+  const titleText = (instance && instance.displayTitle) || opts.title;
+  const titleW = titleText ? String(titleText).length * CHAR_W_TITLE : 0;
+  const fitsBesideTitle = !opts.title || titleW + 16 + total <= available;
+  const wraps = !fitsBesideTitle || total > available;
+  // Below the title: 24px title band + 12px for the legend's ascent, so the
+  // first legend row can't overlap the title's descent in real text metrics.
+  const row0Y = fitsBesideTitle ? 14 : opts.title ? 36 : 14;
+  let x = !wraps && fitsBesideTitle ? plot.right - total : plot.left;
+  let y = row0Y;
+  const legend = append(svg, svgEl('g', legendGroupAttrs(shown, opts, page.moreCount, 'top')));
   shown.forEach((item, index) => {
-    const w = widths[index];
+    let w = widths[index];
+    let drawItem = item;
+    // A single item wider than the whole plot would clip off the right edge
+    // (the wrap check only fires for x > plot.left) — truncate it to fit.
+    if (w > available) {
+      const maxChars = Math.max(2, Math.floor((available - 28) / 6.5));
+      const s = String(item.label);
+      const label = s.length <= maxChars ? s : `${s.slice(0, Math.max(1, maxChars - 1))}…`;
+      drawItem = { ...item, label };
+      w = 14 + label.length * 6.5 + 14;
+    }
     if (wraps && x > plot.left && x + w > plot.right) {
       x = plot.left;
       y += 16;
     }
-    appendLegendItem(legend, item, x, y, theme, opts, instance);
+    appendLegendItem(legend, drawItem, x, y, theme, opts, instance);
     x += w;
   });
   if (page.moreCount) {
@@ -1228,17 +1593,21 @@ export function renderCartesianLegend(svg, items, options, theme, plot, instance
 export function renderRightLegend(svg, items, theme, plot, options, instance) {
   const page = legendPageSlice(items, instance);
   if (instance) instance.lastLegendItems = items;
+  // Keep clear of a secondary right y axis: its ticks occupy the gutter
+  // between plot.right and plot.right + RIGHT_AXIS_GUTTER.
+  const gutter = plot.rightAxis ? RIGHT_AXIS_GUTTER : 0;
   renderLegend(
     svg,
     page.shown,
     (_label, item) => item.color,
     theme,
-    plot.right + 12,
+    plot.right + gutter + 12,
     plot.top + 12,
     {
       moreCount: page.moreCount,
       options,
       instance,
+      position: 'right',
     },
   );
 }
@@ -1249,7 +1618,23 @@ export function dataLabelConfig(options) {
   return typeof dl === 'object' ? dl : {};
 }
 
-export function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle', fmt) {
+/**
+ * Pick the higher-contrast of the theme's text/background colors against a
+ * fill (WCAG relative luminance); falls back to `theme.textColor` when the
+ * fill can't be parsed. Used for labels drawn on top of colored marks
+ * (pie/donut slices, funnel stages).
+ */
+export function contrastFill(fill, theme) {
+  const lum = relativeLuminance(fill);
+  if (lum == null) return theme.textColor;
+  const textLum = relativeLuminance(theme.textColor);
+  const bgLum = relativeLuminance(theme.backgroundColor);
+  const contrastWith = (l) => (Math.max(lum, l) + 0.05) / (Math.min(lum, l) + 0.05);
+  if (textLum == null || bgLum == null) return theme.textColor;
+  return contrastWith(textLum) >= contrastWith(bgLum) ? theme.textColor : theme.backgroundColor;
+}
+
+export function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle', fmt, onFill = null) {
   if (!isFiniteNumber(x) || !isFiniteNumber(y)) return;
   const format = fmt || createFormatter();
   append(
@@ -1259,7 +1644,7 @@ export function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle', f
         class: 'vd-chart-data-label',
         x,
         y,
-        fill: cfg.color || theme.textColor,
+        fill: cfg.color || (onFill ? contrastFill(onFill, theme) : theme.textColor),
         'font-size': 10,
         'text-anchor': anchor,
         'aria-hidden': 'true',
@@ -1267,6 +1652,33 @@ export function drawDataLabel(svg, x, y, value, cfg, theme, anchor = 'middle', f
       typeof cfg.format === 'function' ? cfg.format(value) : format.number(value),
     ),
   );
+}
+
+/**
+ * hideOverlap for data labels (ECharts `labelLayout.hideOverlap` equivalent):
+ * after a draw, hide any `.vd-chart-data-label` whose estimated box intersects
+ * an already-kept label's box, so dense charts (extreme dashboards) keep the
+ * first labels readable instead of printing a solid block of overlapping
+ * numbers. Boxes are estimated from attributes (no DOM measurement, so jsdom
+ * and browsers agree): 6.2 px/char wide, ~10 px above the baseline, 3 below.
+ * Hidden labels use `display="none"` (they are aria-hidden decorations anyway).
+ */
+export function pruneOverlappingDataLabels(target) {
+  if (!target || typeof target.querySelectorAll !== 'function') return;
+  const labels = Array.from(target.querySelectorAll('.vd-chart-data-label'));
+  const kept = [];
+  labels.forEach((el) => {
+    if (el.getAttribute('display') === 'none') return;
+    const x = Number(el.getAttribute('x')) || 0;
+    const y = Number(el.getAttribute('y')) || 0;
+    const w = String(el.textContent ?? '').length * CHAR_W_LABEL;
+    const anchor = el.getAttribute('text-anchor') || 'middle';
+    const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+    const box = { l: left, r: left + w, t: y - 10, b: y + 3 };
+    const clashes = kept.some((k) => box.l < k.r && box.r > k.l && box.t < k.b && box.b > k.t);
+    if (clashes) el.setAttribute('display', 'none');
+    else kept.push(box);
+  });
 }
 
 /**
@@ -1359,7 +1771,10 @@ export function drawAnnotations(svg, options, plot, xScale, yScale, theme, clipI
 
 export function renderLegend(svg, rows, colorScale, theme, x, y, extras = {}) {
   const opts = extras.options || {};
-  const legend = append(svg, svgEl('g', legendGroupAttrs(rows, opts, extras.moreCount || 0)));
+  const legend = append(
+    svg,
+    svgEl('g', legendGroupAttrs(rows, opts, extras.moreCount || 0, extras.position || 'right')),
+  );
   rows.forEach((row, index) => {
     const itemY = y + index * 20;
     appendLegendItem(
@@ -1420,11 +1835,21 @@ export function viewBounds(instance) {
 export function buildYScales(instance, plot, groups, opts = {}) {
   const options = instance.options || {};
   const view = viewBounds(instance);
+  // Default tick count shrinks on short plots so ticks never graze vertically
+  // (tick spacing must stay >= ~16 px for an 11 px font; ticks(count) can yield
+  // up to ~1.75·count + 1 ticks). Plots >= 150 px keep the exact 1.x default of
+  // 5 (goldens safe); an explicit `yTickCount` always wins. The count is
+  // recomputed on every layout pass, so a plot that shrinks after the margins
+  // grow gets fewer ticks on the next pass.
+  const plotHeight = Math.max(0, plot.bottom - plot.top);
+  const autoTickCount =
+    plotHeight >= 150 ? 5 : Math.max(1, Math.min(4, Math.floor(plotHeight / 32)));
   const build = (group) => {
     const right = group.axis === 'right';
     const cfg = right ? options.yAxisRight || {} : {};
     const scaleName = right ? (options.yScaleRight ?? options.yScale) : options.yScale;
     const values = group.rows.map((row) => row.y);
+    const tickCount = cfg.tickCount ?? options.yTickCount ?? autoTickCount;
     let domain =
       group.domain != null
         ? group.domain
@@ -1433,7 +1858,7 @@ export function buildYScales(instance, plot, groups, opts = {}) {
               opts.includeZero !== undefined ? opts.includeZero : options.yIncludeZero !== false,
             min: right ? undefined : view.yMin,
             max: right ? undefined : view.yMax,
-            tickCount: cfg.tickCount ?? options.yTickCount,
+            tickCount,
           });
     if (scaleName === 'log') {
       domain = clampPositiveDomain(domain, values);
@@ -1445,7 +1870,7 @@ export function buildYScales(instance, plot, groups, opts = {}) {
     return {
       scale,
       domain,
-      ticks: scale.ticks(cfg.tickCount ?? options.yTickCount ?? 5),
+      ticks: scale.ticks(tickCount),
       axis: group.axis,
     };
   };
