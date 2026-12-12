@@ -10,7 +10,8 @@ overrides:
   nanoid@<3.3.18: ^3.3.18
   source-map-js@<1.2.2: ^1.2.2
   minimatch@<11.0.10: '>=11.0.10'
-  undici@>=7.0.0 <7.30.2: 7.30.2
+  undici@>=7.0.0 <7.30.5: 7.30.5
+  undici@>=8.0.0 <8.14.1: 8.14.1
   vite@>=8.0.0 <8.4.0: 8.4.0
   cross-spawn@>=7.0.0 <7.1.2: 7.1.2
 
@@ -1778,8 +1779,8 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
-  undici@7.30.2:
-    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
   unicorn-magic@0.4.1:
@@ -3078,7 +3079,7 @@ snapshots:
       saxes: 6.0.0
       symbol-tree: 3.2.4
       tough-cookie: 6.1.0
-      undici: 7.30.2
+      undici: 7.30.5
       w3c-xmlserializer: 5.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
@@ -3521,7 +3522,7 @@ snapshots:
 
   typescript@6.0.3: {}
 
-  undici@7.30.2: {}
+  undici@7.30.5: {}
 
   unicorn-magic@0.4.1: {}
 
