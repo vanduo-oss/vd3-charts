@@ -13,7 +13,8 @@ overrides:
   source-map-js@<1.2.2: ^1.2.2
   # 11.0.6–11.0.9 are prototype pollution (SNYK-JS-MINIMATCH-23347386).
   minimatch@<11.0.10: ">=11.0.10"
-  undici@>=7.0.0 <7.30.2: 7.30.2
+  undici@>=7.0.0 <7.30.5: 7.30.5
+  undici@>=8.0.0 <8.14.1: 8.14.1
   vite@>=8.0.0 <8.4.0: 8.4.0
   # 7.0.6 is command injection; 7.1.2 is the patched 7.x. openspec 1.14.3 pins 7.0.6.
   cross-spawn@>=7.0.0 <7.1.2: 7.1.2
